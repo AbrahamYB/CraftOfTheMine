@@ -154,6 +154,11 @@ public final class TotkRide {
         return out;
     }
 
+    /** Coming home: how far (0..1) the prayer and the raised knee have let go, so many ticks after the cut into the void. */
+    private static float letGo(float cutIn) {
+        return smooth((cutIn - 8.5f) / 17f);
+    }
+
     /**
      * Poses a rider going to a plot (called from the player model mixin): in the world, once the ribbons start, the right arm is
      * stretched up and the legs sway; in the void (the rider drawn on the HUD) the whole dive plays. Anyone else is left alone.
@@ -180,8 +185,10 @@ public final class TotkRide {
                 if (s.phase() >= 4) { // phase 4 in the world is the last tick or two above the floor
                     float a = s.phase() == 4 ? 0f : now - s.phaseSince();
                     if (home && (s.phase() == 4 || a < SPIN_STOP)) { // still descending and turning: the falling pose from the void, legs kicking
-                        float[] l = rideLegs(m, LEGS_LET_GO, kick(now, 14f, 0.3f), now, 1f);
-                        apply(m, ARMS_OPEN, l, 0f, 0.22f);
+                        boolean own = p == Minecraft.getInstance().player; // the rider saw the void: their arms and legs carry on from it on its clock, or they would jump at the cut
+                        float c = own ? clk() - voidClk : now, rel = own ? letGo(c) : 1f;
+                        float[] l = rideLegs(m, mix(LEGS_HELD, LEGS_LET_GO, rel), kick(c, 14f, 0.3f), c, 1f);
+                        apply(m, mix(ARMS_PRAY, ARMS_OPEN, rel), l, 0f, 0.45f * (1f - 0.5f * rel));
                     } else if (home) landed(m, (a - SPIN_STOP) / HOME_PACE); // the landing starts once the turn has stopped
                     else arrive(m, a);
                 }
@@ -192,7 +199,7 @@ public final class TotkRide {
         float[] a, l;
         float bodyX, kneeOut = 0f, legApart = 0f, effort = 0f;
         if (home && hud) { // falling through the helix: the prayer and the raised right knee are held at first, then both let go slowly (they finish letting go on the ground, see landed)
-            float rel = smooth((cutIn - 8.5f) / 17f);
+            float rel = letGo(cutIn);
             a = mix(ARMS_PRAY, ARMS_OPEN, rel);
             l = rideLegs(m, mix(LEGS_HELD, LEGS_LET_GO, rel), kick(legClock, 14f, 0.3f), legClock, 1f);
             kneeOut = 0.45f * (1f - 0.5f * rel);
@@ -541,8 +548,34 @@ public final class TotkRide {
         return smooth((lift + 6f) / 5f) * (1f - smooth((lift - 1f) / 4f));
     }
 
-    /** Each Return rider's turn when they touched down, so the landing can slow it from there. */
-    private static final java.util.Map<Integer, Float> LAST_SPIN = new java.util.HashMap<>();
+    /** A Return rider's turn out of the void: the ride it belongs to, the angle (degrees) and phase tick it began at, degrees a tick, and the last angle drawn while falling. */
+    private static final class Turn {
+        long ride;
+        float from, at, rate, last;
+    }
+
+    private static final java.util.Map<Integer, Turn> TURNS = new java.util.HashMap<>();
+
+    /**
+     * Begins the turn out of the void where the void's own turn had got to (a fresh start from 0 was a jump of up to half a turn), at the speed
+     * nearest HOME_TURN_LAND that, slowing evenly over SPIN_STOP after the touch-down, stops facing the way they faced.
+     */
+    private static Turn turn(Entity e, MudHandClient.State s, float tp, float partial) {
+        Turn t = TURNS.get(e.getId());
+        if (t != null && t.ride == s.since()) return t;
+        t = new Turn();
+        t.ride = s.since();
+        t.at = tp;
+        t.from = t.last = e == Minecraft.getInstance().player ? (float) Math.toDegrees((cutClk - voidClk) * HOME_TURN) % 360f : 0f;
+        double h = Mth.lerp(partial, e.yo, e.getY()) - s.startY();
+        int fall = 1; // the ticks the drop will take (as TerminalRide's phase 4)
+        for (; h > 0.02 && fall < 120; fall++) h -= Math.min(h, h < TerminalRide.HOME_SLOW ? 0.123 + 0.16 * h : Math.min(TerminalRide.MAX_SPEED, (0.3 + 0.2 * h) * 1.57));
+        float ticks = fall + SPIN_STOP / 2f, want = (float) Math.toDegrees(HOME_TURN_LAND);
+        int turns = Math.max(1, Math.round((t.from + want * ticks) / 360f));
+        t.rate = (turns * 360f - t.from) / ticks;
+        TURNS.put(e.getId(), t);
+        return t;
+    }
     /** Ticks after a Return rider touches down that their turn takes to stop; the landing pose and glow follow only then. */
     public static final float SPIN_STOP = 8.5f;
     /** How much quicker than it was first made the whole Return plays (its own clocks are divided by this): 15% less time. */
@@ -559,13 +592,17 @@ public final class TotkRide {
         if (s == null || s.kind() != 1 || mc.level == null) return 0f;
         float tp = mc.level.getGameTime() + partial - s.phaseSince();
         if (s.phase() == 4) { // out of the void: still turning about their own axis, slower than in it, until they land
-            float ang = (float) Math.toDegrees(HOME_TURN_LAND * tp);
-            LAST_SPIN.put(entityId, ang);
-            return ang;
+            Entity e = mc.level.getEntity(entityId);
+            if (e == null || e == mc.player && voidOn) return 0f; // still in the void, which turns them itself
+            Turn t = turn(e, s, tp, partial);
+            return t.last = t.from + t.rate * (tp - t.at);
         }
-        if (s.phase() == 5) { // landed: the turn slows and stops facing the way they faced, a whole number of turns on (0.6 s)
-            float base = LAST_SPIN.getOrDefault(entityId, 0f), end = (float) Math.ceil(base / 360f) * 360f; // the next whole turn, no extra one
-            return Mth.lerp(smooth(tp / SPIN_STOP), base, end);
+        if (s.phase() == 5) { // landed: the turn slows from the speed it had and stops facing the way they faced, a whole number of turns on (0.6 s)
+            Turn t = TURNS.get(entityId);
+            float x = tp / SPIN_STOP;
+            if (t == null || t.ride != s.since() || x >= 1f) return 0f;
+            float v = t.rate * SPIN_STOP, end = Math.round((t.last + v / 2f) / 360f) * 360f;
+            return t.last + v * x * (1f - x) * (1f - x) + (end - t.last) * x * x * (3f - 2f * x);
         }
         if (s.phase() != 2) return 0f;
         // one whole turn as the pull drags them under: it winds up over the first half and then turns steadily right up to the cut, where the
