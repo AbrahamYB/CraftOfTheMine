@@ -190,7 +190,7 @@ public final class TotkRide {
             legClock = now;
         }
         float[] a, l;
-        float bodyX, kneeOut = 0f, legApart = 0f;
+        float bodyX, kneeOut = 0f, legApart = 0f, effort = 0f;
         if (home && hud) { // falling through the helix: the prayer and the raised right knee are held at first, then both let go slowly (they finish letting go on the ground, see landed)
             float rel = smooth((cutIn - 8.5f) / 17f);
             a = mix(ARMS_PRAY, ARMS_OPEN, rel);
@@ -221,13 +221,28 @@ public final class TotkRide {
             legApart = 0.25f * tuck * (1f - push) * (1f - kicks) + 0.18f * kicks; // drawn up the knees go out to the sides, the push brings the legs together; swimming they are a little apart
             kneeOut = Math.max(0.45f * held, 0.45f * tuck) * (1f - push); // the bent knee points out; drawn up both knees turn well out, until the push
             bodyX = 0.2f * c;
+            effort = kicks;
         }
         apply(m, a, l, bodyX, kneeOut);
+        if (effort > 0f) strain(m, legClock, effort);
         if (legApart != 0f) { // vanilla sets the legs' roll afresh every frame
             m.rightLeg.zRot = Math.max(legApart, 0f);
             m.leftLeg.zRot = -Math.abs(legApart); // negative legApart: only the left leg angles out
             com.botwclimb.client.ClientCompat.syncOuterLayers(m);
         }
+    }
+
+    /**
+     * The swim up through the void is work: the torso rolls and twists a little with each kick and the head rocks against it, a beat behind. Only the
+     * head and torso; the arms and legs keep the swim's pose. {@code k}: 0..1, how far the swim has begun.
+     */
+    private static void strain(net.minecraft.client.model.PlayerModel m, float clock, float k) {
+        float ph = clock * (float) (2 * Math.PI) / 20f; // the kick's period
+        m.body.zRot = k * 0.06f * (float) Math.sin(ph);
+        m.body.yRot = k * 0.08f * (float) Math.sin(ph + 0.5f);
+        m.head.zRot = k * -0.09f * (float) Math.sin(ph - 0.7f);
+        m.head.xRot += k * 0.06f * (float) Math.sin(2f * ph);
+        com.botwclimb.client.ClientCompat.syncOuterLayers(m);
     }
 
     /** Puts a pose on the model: arms, legs (null leaves them alone), the body's pitch, and how far the right knee points out. */
@@ -465,6 +480,10 @@ public final class TotkRide {
     public static void unpose(net.minecraft.client.model.PlayerModel m) {
         if (!POSED.remove(m)) return;
         com.botwclimb.client.PlayerJoints.straighten(m);
+        if (m.head.zRot != 0f || m.body.zRot != 0f) { // the swim's wobble (strain): vanilla never sets these two back
+            m.head.zRot = m.body.zRot = 0f;
+            com.botwclimb.client.ClientCompat.syncOuterLayers(m);
+        }
     }
 
     /**
