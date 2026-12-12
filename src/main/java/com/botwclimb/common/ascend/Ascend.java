@@ -1,10 +1,8 @@
 package com.botwclimb.common.ascend;
 
 import com.botwclimb.BotwClimb;
-import com.botwclimb.common.Compat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
@@ -78,7 +76,12 @@ public final class Ascend {
     /** Keys in the player's saved data: where their last Ascend began and ended (so the same key takes them back down near the top). */
     private static final String BACK = BotwClimb.MOD_ID + ":ascend_back_";
     /** How near (blocks, across and up or down) the spot they came up at a player must be for the key to take them back down. */
-    public static final double BACK_RADIUS = 4, BACK_HEIGHT = 3;
+    public static final double BACK_RADIUS = 4, BACK_HEIGHT = 2;
+
+    /** Whether a player this far from the spot they came up at may Descend: both limits hold, so not from up a tall tree beside it. */
+    public static boolean nearBack(double dx, double dy, double dz) {
+        return dx * dx + dz * dz <= BACK_RADIUS * BACK_RADIUS && Math.abs(dy) <= BACK_HEIGHT + 1e-3;
+    }
 
     /**
      * The Ascend key, from the player's client. Near where their last Ascend came up, it is Descend: the ride home, back down to where that
@@ -88,32 +91,22 @@ public final class Ascend {
         var climb = p.getData(BotwClimb.CLIMB);
         if (com.botwclimb.common.shrine.TerminalRide.isRiding(p)) return;
         if (!p.isAlive() || p.isSpectator() || p.isSleeping() || p.isPassenger() || p.isVehicle() || p.isFallFlying()
-                || climb.state != com.botwclimb.common.climb.ClimbState.NONE || p.getData(BotwClimb.PARAGLIDER).gliding) {
-            Compat.overlay(p, Component.translatable("botwclimb.ascend.busy"));
-            return;
-        }
+                || climb.state != com.botwclimb.common.climb.ClimbState.NONE || p.getData(BotwClimb.PARAGLIDER).gliding) return;
         AABB box = p.getBoundingBox();
         var data = p.getPersistentData();
         if (data.contains(BACK + "dim") && com.botwclimb.common.Nbt.getString(data, BACK + "dim").equals(p.level().dimension().location().toString())) {
             double tx = com.botwclimb.common.Nbt.getDouble(data, BACK + "tx"), ty = com.botwclimb.common.Nbt.getDouble(data, BACK + "ty"), tz = com.botwclimb.common.Nbt.getDouble(data, BACK + "tz");
-            double dx = p.getX() - tx, dz = p.getZ() - tz;
-            if (dx * dx + dz * dz <= BACK_RADIUS * BACK_RADIUS && Math.abs(p.getY() - ty) <= BACK_HEIGHT) {
+            if (nearBack(p.getX() - tx, p.getY() - ty, p.getZ() - tz)) {
                 double sx = com.botwclimb.common.Nbt.getDouble(data, BACK + "sx"), sy = com.botwclimb.common.Nbt.getDouble(data, BACK + "sy"), sz = com.botwclimb.common.Nbt.getDouble(data, BACK + "sz");
                 AABB at = box.move(sx - p.getX(), sy - p.getY(), sz - p.getZ());
-                if (!p.level().noCollision(at) || lava(p.level(), at)) {
-                    Compat.overlay(p, Component.translatable("botwclimb.descend.blocked"));
-                    return;
-                }
+                if (!p.level().noCollision(at) || lava(p.level(), at)) return;
                 for (String k : new String[] {"dim", "sx", "sy", "sz", "tx", "ty", "tz"}) data.remove(BACK + k);
                 com.botwclimb.common.shrine.TerminalRide.startTo(p, true, sx, sy, sz, room(p.level(), at, 64), 0);
                 return;
             }
         }
         Target t = find(p.level(), box);
-        if (t == null) {
-            Compat.overlay(p, Component.translatable("botwclimb.ascend.none"));
-            return;
-        }
+        if (t == null) return;
         AABB at = box.move(0, t.feetY() - box.minY, 0);
         data.putString(BACK + "dim", p.level().dimension().location().toString());
         data.putDouble(BACK + "sx", p.getX());

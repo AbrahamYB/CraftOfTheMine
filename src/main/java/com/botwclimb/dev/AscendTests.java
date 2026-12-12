@@ -57,4 +57,13 @@ public class AscendTests {
         if (Ascend.find(h.getLevel(), player(h)) != null) h.fail("went through bedrock");
         h.succeed();
     }
+
+    /** Descend works up to 4 blocks across and 2 up from where the player came up, and no further: not from up a tree beside it. */
+    @GameTest(template = "empty")
+    public static void descendOnlyNearby(GameTestHelper h) {
+        if (!Ascend.nearBack(0, 0, 0) || !Ascend.nearBack(4, 0, 0) || !Ascend.nearBack(0, 2, 0) || !Ascend.nearBack(2, 2, -2)) h.fail("refused nearby");
+        if (Ascend.nearBack(0, 3, 0) || Ascend.nearBack(1, 12, 1) || Ascend.nearBack(0, -3, 0)) h.fail("allowed too high or too low");
+        if (Ascend.nearBack(4.5, 0, 0) || Ascend.nearBack(3, 0, 3)) h.fail("allowed too far off");
+        h.succeed();
+    }
 }
