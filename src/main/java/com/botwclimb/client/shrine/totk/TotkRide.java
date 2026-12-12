@@ -1335,7 +1335,11 @@ public final class TotkRide {
         /*VertexConsumer vc = null; // the shapes are collected and handed to the GUI as one element (GuiShapes)
         com.botwclimb.client.GuiShapes.begin(g);
         *///?} else {
-        VertexConsumer vc = Minecraft.getInstance().renderBuffers().bufferSource().getBuffer(RenderType.gui()); // the buffer the GUI itself draws with
+        //? if <1.21.2 {
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui()); // the buffer this GuiGraphics draws with: ImmediatelyFast's HUD batching swaps it, and quads put in the vanilla one were left unflushed (no void behind the rider)
+        //?} else {
+        /*VertexConsumer vc = Minecraft.getInstance().renderBuffers().bufferSource().getBuffer(RenderType.gui()); // the buffer the GUI itself draws with
+        *///?}
         //?}
         int base = argb(255, 0, (int) (bk * 44), (int) (bk * 40));
         tri(vc, m, 0, 0, base, w, 0, base, w, h, base, 0, h, base);
