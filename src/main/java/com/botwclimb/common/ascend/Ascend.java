@@ -18,16 +18,17 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public final class Ascend {
     /** How far above the head the ceiling may be, and how much may be passed through, in blocks. */
-    public static final int REACH = 10, DEPTH = 64;
+    public static final int REACH = 20, DEPTH = 64;
 
-    /** Where the player passes into the blocks (the ceiling's underside, or the floor's top going down), and where the feet end up. */
-    public record Target(double ceilingY, double feetY) {}
+    /** Where the player passes into the blocks (the ceiling's underside), and where the feet end up (x and z as they were, or just enough aside to fit). */
+    public record Target(double ceilingY, double x, double feetY, double z) {}
 
     private Ascend() {}
 
     /**
      * The way up for a player with this bounding box: the first solid block straight overhead (centre column) within REACH of the
-     * head, then the first top surface above it where the player fits. Null if there is no ceiling, no room on top within DEPTH,
+     * head, then the first top surface above it where the player fits, moved to within that column if a block beside it (uneven ground, a
+     * wall) is in the way. Null if there is no ceiling, no room on top within DEPTH,
      * unbreakable blocks (bedrock, barriers) in the way, or lava on top.
      */
     public static Target find(Level level, AABB box) {
@@ -50,10 +51,19 @@ public final class Ascend {
             if (s.isEmpty()) continue;
             if (st.getDestroySpeed(level, pos) < 0) return null; // bedrock, barriers: no way through
             double feet = y + s.max(Direction.Axis.Y);
-            AABB at = box.move(0, feet - box.minY, 0);
-            if (level.noCollision(at) && !lava(level, at)) return new Target(ceiling, feet);
+            double x = (box.minX + box.maxX) / 2, z = (box.minZ + box.maxZ) / 2, half = Math.min(box.getXsize() / 2 + 1e-4, 0.5);
+            double inX = Mth.clamp(x, bx + half, bx + 1 - half), inZ = Mth.clamp(z, bz + half, bz + 1 - half);
+            for (double[] to : new double[][] {{x, z}, {inX, z}, {x, inZ}, {inX, inZ}}) {
+                AABB at = box.move(to[0] - x, feet - box.minY, to[1] - z);
+                if (fits(level, at)) return new Target(ceiling, to[0], feet, to[1]);
+            }
         }
         return null;
+    }
+
+    /** Room for this box, and no lava. A hair smaller than it is: standing right against a wall is touching it, not being in it. */
+    private static boolean fits(Level level, AABB at) {
+        return level.noCollision(at.deflate(1e-5)) && !lava(level, at);
     }
 
     private static boolean lava(Level level, AABB box) {
@@ -63,7 +73,7 @@ public final class Ascend {
     /** Blocks of open air above the spot (the player's box fits all the way), up to {@code max}: the ride comes down onto it from there. */
     private static double room(Level level, AABB at, double max) {
         double d = 0;
-        while (d < max && level.noCollision(at.move(0, d + 0.5, 0))) d += 0.5;
+        while (d < max && level.noCollision(at.deflate(1e-5).move(0, d + 0.5, 0))) d += 0.5;
         return d;
     }
 
@@ -99,7 +109,7 @@ public final class Ascend {
             if (nearBack(p.getX() - tx, p.getY() - ty, p.getZ() - tz)) {
                 double sx = com.botwclimb.common.Nbt.getDouble(data, BACK + "sx"), sy = com.botwclimb.common.Nbt.getDouble(data, BACK + "sy"), sz = com.botwclimb.common.Nbt.getDouble(data, BACK + "sz");
                 AABB at = box.move(sx - p.getX(), sy - p.getY(), sz - p.getZ());
-                if (!p.level().noCollision(at) || lava(p.level(), at)) return;
+                if (!fits(p.level(), at)) return;
                 for (String k : new String[] {"dim", "sx", "sy", "sz", "tx", "ty", "tz"}) data.remove(BACK + k);
                 com.botwclimb.common.shrine.TerminalRide.startTo(p, true, sx, sy, sz, room(p.level(), at, 64), 0);
                 return;
@@ -107,14 +117,14 @@ public final class Ascend {
         }
         Target t = find(p.level(), box);
         if (t == null) return;
-        AABB at = box.move(0, t.feetY() - box.minY, 0);
+        AABB at = box.move(t.x() - p.getX(), t.feetY() - box.minY, t.z() - p.getZ());
         data.putString(BACK + "dim", p.level().dimension().location().toString());
         data.putDouble(BACK + "sx", p.getX());
         data.putDouble(BACK + "sy", p.getY());
         data.putDouble(BACK + "sz", p.getZ());
-        data.putDouble(BACK + "tx", p.getX());
+        data.putDouble(BACK + "tx", t.x());
         data.putDouble(BACK + "ty", t.feetY());
-        data.putDouble(BACK + "tz", p.getZ());
-        com.botwclimb.common.shrine.TerminalRide.startTo(p, false, p.getX(), t.feetY(), p.getZ(), room(p.level(), at, 64), headroom(p, REACH + 1));
+        data.putDouble(BACK + "tz", t.z());
+        com.botwclimb.common.shrine.TerminalRide.startTo(p, false, t.x(), t.feetY(), t.z(), room(p.level(), at, 64), headroom(p, REACH + 1));
     }
 }

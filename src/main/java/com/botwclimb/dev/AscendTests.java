@@ -66,4 +66,15 @@ public class AscendTests {
         if (Ascend.nearBack(4.5, 0, 0) || Ascend.nearBack(3, 0, 3)) h.fail("allowed too far off");
         h.succeed();
     }
+
+    /** Standing across two blocks under uneven ground, one block higher on one side: they come out just beside the step, not nowhere. */
+    @GameTest(template = "empty")
+    public static void ascendBesideStep(GameTestHelper h) {
+        layer(h, 5, Blocks.STONE);
+        for (int y = 6; y <= 9; y++) for (int z = 2; z <= 6; z++) h.setBlock(5, y, z, Blocks.STONE);
+        BlockPos at = h.absolutePos(new BlockPos(4, 1, 4));
+        Ascend.Target t = Ascend.find(h.getLevel(), player(h).move(0.3, 0, 0));
+        if (t == null || Math.abs(t.feetY() - (at.getY() + 5)) > 1e-6 || t.x() > at.getX() + 0.7 || Math.abs(t.z() - (at.getZ() + 0.5)) > 1e-6) h.fail("wrong spot: " + t);
+        h.succeed();
+    }
 }
