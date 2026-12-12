@@ -128,6 +128,17 @@ public final class TerminalRide {
         CLIMB_TICKS = t;
     }
 
+    /**
+     * Ticks a ride to a plot takes to come down its RISE_HEIGHT, unseen in the void. An Ascend is put on the ground right away but waits as
+     * long there, still in the void: the void's sound is made for that length, and would otherwise run on into the crouch.
+     */
+    public static final int DROP_TICKS;
+    static {
+        int t = 1;
+        for (double h = RISE_HEIGHT; h > 0.02; t++) h -= Math.min(h, Math.min(MAX_SPEED, 0.3 + 0.2 * h));
+        DROP_TICKS = t;
+    }
+
     private static void start(ServerPlayer p, int target, double[] spot, double room) {
         if (isRiding(p)) return;
         Ride r = new Ride(target, p);
@@ -180,6 +191,11 @@ public final class TerminalRide {
             }
             case 4 -> {
                 if (r.sink && !r.loaded && r.waited++ < LOAD_WAIT) { hold(p); r.phaseT = 0; break; }
+                if (r.spot != null && !r.sink) { // an Ascend is already on the ground
+                    hold(p);
+                    if (r.phaseT >= DROP_TICKS) next(p, r, 5);
+                    break;
+                }
                 double remaining = p.getY() - r.y;
                 double rem = Math.max(remaining, 0);
                 // fast from high up, gentle for the last few blocks; coming home the descent is a quarter shorter, and its last blocks (seen in the world, out of the void) drift down, quick enough that the rider turns about 5/8 as many times as on the way down through the void's longer fall
@@ -203,7 +219,9 @@ public final class TerminalRide {
      */
     private static void travel(ServerPlayer p, Ride r) {
         if (r.spot != null) { // Ascend / Descend: the same world, the spot worked out when it began
-            double rise = Math.min(r.room, r.sink ? HOME_DROP : RISE_HEIGHT);
+            // Descend comes down out of the void onto the ground it left; Ascend appears on top of the ceiling itself, crouching (the arrival
+            // begins with the crouch), not dropped from RISE_HEIGHT blocks up
+            double rise = r.sink ? Math.min(r.room, HOME_DROP) : 0;
             r.loaded = false;
             r.waited = 0;
             r.x = r.spot[0];
