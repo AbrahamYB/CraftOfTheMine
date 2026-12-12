@@ -10,7 +10,7 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
 
-/** The rebindable climb key (Options > Controls > Craft of the Mine). Default Shift + Space. Combos with Shift/Ctrl/Alt can be set in the Controls menu. */
+/** The rebindable climb and Ascend keys (Options > Controls > Craft of the Mine). Climb is Shift + Space by default. Combos with Shift/Ctrl/Alt can be set in the Controls menu. */
 //? if >=1.21.8 {
 /*@EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 *///?} else {
@@ -25,6 +25,9 @@ public final class ClimbKeys {
 
     public static final KeyMapping CLIMB = new KeyMapping("key.botwclimb.climb", KeyConflictContext.IN_GAME,
             KeyModifier.SHIFT, com.botwclimb.client.ClientCompat.KEY_TYPE, com.botwclimb.client.ClientCompat.KEY_SPACE, CATEGORY);
+    /** Ascend: rise up through the ceiling overhead; near where the last Ascend came up, Descend back down (see common/ascend/Ascend). Default Z. */
+    public static final KeyMapping ASCEND = new KeyMapping("key.botwclimb.ascend", KeyConflictContext.IN_GAME,
+            KeyModifier.NONE, com.botwclimb.client.ClientCompat.KEY_TYPE, com.botwclimb.client.ClientCompat.KEY_Z, CATEGORY);
 
     private ClimbKeys() {}
 
@@ -33,5 +36,6 @@ public final class ClimbKeys {
         //? if >=1.21.9
         /*event.registerCategory(CATEGORY);*/
         event.register(CLIMB);
+        event.register(ASCEND);
     }
 }

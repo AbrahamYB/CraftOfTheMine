@@ -79,6 +79,9 @@ public final class NetworkHandler {
                 (p, ctx) -> ctx.enqueueWork(() -> com.botwclimb.client.shrine.MudHandClient.onState(p)));
         r.playToClient(TerminalOpenPayload.TYPE, TerminalOpenPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.botwclimb.client.shrine.TerminalClient.open(p)));
+        r.playToServer(AscendPayload.TYPE, AscendPayload.CODEC, (p, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer sp) ctx.enqueueWork(() -> com.botwclimb.common.ascend.Ascend.request(sp));
+        });
         r.playToServer(TerminalActionPayload.TYPE, TerminalActionPayload.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) com.botwclimb.common.shrine.PlotTravel.handle(sp, p);
         });

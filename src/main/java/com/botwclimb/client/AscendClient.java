@@ -1,0 +1,24 @@
+package com.botwclimb.client;
+
+import com.botwclimb.BotwClimb;
+import com.botwclimb.network.AscendPayload;
+import net.minecraft.client.Minecraft;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+/** Ascend, client side: the key (near where the last Ascend came up: Descend). Everything after that is the terminal ride (see common/ascend/Ascend). */
+@EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
+public final class AscendClient {
+    private AscendClient() {}
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        while (ClimbKeys.ASCEND.consumeClick()) {
+            if (mc.player != null && mc.screen == null && com.botwclimb.client.shrine.MudHandClient.get(mc.player.getId()) == null)
+                ClientCompat.sendToServer(new AscendPayload());
+        }
+    }
+}

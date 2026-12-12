@@ -351,13 +351,14 @@ public final class ClientCompat {
     /*public static final int KEY_SPACE = com.mojang.blaze3d.platform.InputConstants.KEY_SPACE, KEY_LSHIFT = com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT,
             KEY_RSHIFT = com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT, ACTION_PRESS = com.mojang.blaze3d.platform.InputConstants.PRESS,
             ACTION_RELEASE = com.mojang.blaze3d.platform.InputConstants.RELEASE, MOD_SHIFT = com.mojang.blaze3d.platform.InputConstants.MOD_SHIFT,
-            MOD_CONTROL = com.mojang.blaze3d.platform.InputConstants.MOD_CONTROL, MOD_ALT = com.mojang.blaze3d.platform.InputConstants.MOD_ALT;
+            MOD_CONTROL = com.mojang.blaze3d.platform.InputConstants.MOD_CONTROL, MOD_ALT = com.mojang.blaze3d.platform.InputConstants.MOD_ALT,
+            KEY_Z = com.mojang.blaze3d.platform.InputConstants.KEY_Z;
     public static final com.mojang.blaze3d.platform.InputConstants.Type KEY_TYPE = com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD;
     *///?} else {
     public static final int KEY_SPACE = org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE, KEY_LSHIFT = org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT,
             KEY_RSHIFT = org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT, ACTION_PRESS = org.lwjgl.glfw.GLFW.GLFW_PRESS,
             ACTION_RELEASE = org.lwjgl.glfw.GLFW.GLFW_RELEASE, MOD_SHIFT = org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT,
-            MOD_CONTROL = org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL, MOD_ALT = org.lwjgl.glfw.GLFW.GLFW_MOD_ALT;
+            MOD_CONTROL = org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL, MOD_ALT = org.lwjgl.glfw.GLFW.GLFW_MOD_ALT, KEY_Z = org.lwjgl.glfw.GLFW.GLFW_KEY_Z;
     public static final com.mojang.blaze3d.platform.InputConstants.Type KEY_TYPE = com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM;
     //?}
 }
