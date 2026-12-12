@@ -421,14 +421,14 @@ public final class AutoShots {
             if (ground.getFluidState().isEmpty() && (ground.is(Blocks.GRASS_BLOCK) || ground.is(Blocks.DIRT) || ground.is(Blocks.SAND) || ground.is(Blocks.STONE))) spot = new BlockPos(x, top, z);
         }
         if (spot == null) spot = p.blockPosition();
-        int floor = spot.getY() - 11;
+        int high = Integer.getInteger("botwclimb.ascend.high", 7), floor = spot.getY() - high - 4; // -Pascend=<blocks>: how high the cave is; a tall one is filmed from right against a wall
         for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) {
             level.setBlock(spot.offset(x, floor - 1 - spot.getY(), z), Blocks.STONE.defaultBlockState(), 2);
-            for (int y = 0; y < 7; y++) level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.AIR.defaultBlockState(), 2);
+            for (int y = 0; y < high; y++) level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.AIR.defaultBlockState(), 2);
         }
-        for (int x = -3; x <= 3; x += 2) for (int z = -3; z <= 3; z += 2) // light all over, so the cave is as bright as the plot pad
-            level.setBlock(new BlockPos(spot.getX() + x, floor + 6, spot.getZ() + z), Blocks.LIGHT.defaultBlockState(), 2);
-        com.botwclimb.common.Compat.teleport(p, level, spot.getX() + 0.5, floor, spot.getZ() + 0.5, -90f, 8f);
+        for (int y = Math.min(high - 1, 6); y < high; y += 7) for (int x = -3; x <= 3; x += 2) for (int z = -3; z <= 3; z += 2) // light all over, so the cave is as bright as the plot pad
+            level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.LIGHT.defaultBlockState(), 2);
+        com.botwclimb.common.Compat.teleport(p, level, spot.getX() + 0.5, floor, spot.getZ() + (high > 7 ? 3.69 : 0.5), -90f, 8f);
     }
 
     /** A red concrete floor (so a shadow shows), a terminal three blocks east and an altar three blocks west of the pad's middle. */
