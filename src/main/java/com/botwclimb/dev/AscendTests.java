@@ -1,0 +1,60 @@
+package com.botwclimb.dev;
+
+import com.botwclimb.BotwClimb;
+import com.botwclimb.common.ascend.Ascend;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/** Dev-only headless checks of where Ascend takes a player (run: gradlew runGameTestServer). The player stands at (4, 1, 4) of the test. */
+@GameTestHolder(BotwClimb.MOD_ID)
+@PrefixGameTestTemplate(false)
+public class AscendTests {
+    private static AABB player(GameTestHelper h) {
+        BlockPos at = h.absolutePos(new BlockPos(4, 1, 4));
+        return new AABB(at.getX() + 0.2, at.getY(), at.getZ() + 0.2, at.getX() + 0.8, at.getY() + 1.8, at.getZ() + 0.8);
+    }
+
+    private static void layer(GameTestHelper h, int y, net.minecraft.world.level.block.Block b) {
+        for (int x = 2; x <= 6; x++) for (int z = 2; z <= 6; z++) h.setBlock(x, y, z, b);
+    }
+
+    /** A three-block-thick ceiling three blocks over the head: the player comes out standing on it. */
+    @GameTest(template = "empty")
+    public static void ascendThroughCeiling(GameTestHelper h) {
+        for (int y = 5; y <= 7; y++) layer(h, y, Blocks.STONE);
+        Ascend.Target t = Ascend.find(h.getLevel(), player(h));
+        int base = h.absolutePos(BlockPos.ZERO).getY();
+        if (t == null) h.fail("no way up found");
+        else if (Math.abs(t.feetY() - (base + 8)) > 1e-6 || Math.abs(t.ceilingY() - (base + 5)) > 1e-6) h.fail("wrong spot: " + t);
+        h.succeed();
+    }
+
+    /** A slab on top: the feet end half a block up it; a pocket too small to stand in is passed. */
+    @GameTest(template = "empty")
+    public static void ascendSkipsLowPocket(GameTestHelper h) {
+        layer(h, 4, Blocks.STONE);
+        layer(h, 6, Blocks.STONE); // one-block air pocket at 5: too low
+        h.setBlock(4, 7, 4, Blocks.SMOOTH_STONE_SLAB);
+        Ascend.Target t = Ascend.find(h.getLevel(), player(h));
+        int base = h.absolutePos(BlockPos.ZERO).getY();
+        if (t == null || Math.abs(t.feetY() - (base + 7.5)) > 1e-6) h.fail("wrong spot: " + t);
+        h.succeed();
+    }
+
+    /** Open sky, a ceiling out of reach, or bedrock in the way: no Ascend. */
+    @GameTest(template = "empty")
+    public static void ascendRefuses(GameTestHelper h) {
+        if (Ascend.find(h.getLevel(), player(h)) != null) h.fail("ascended into open air");
+        layer(h, 3 + Ascend.REACH + 1, Blocks.STONE);
+        if (Ascend.find(h.getLevel(), player(h)) != null) h.fail("ceiling out of reach was taken");
+        layer(h, 4, Blocks.STONE);
+        h.setBlock(4, 5, 4, Blocks.BEDROCK);
+        if (Ascend.find(h.getLevel(), player(h)) != null) h.fail("went through bedrock");
+        h.succeed();
+    }
+}
