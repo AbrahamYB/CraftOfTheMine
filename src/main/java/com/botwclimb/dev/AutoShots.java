@@ -28,9 +28,14 @@ import java.util.Set;
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class AutoShots {
     private static final boolean ON = Boolean.getBoolean("botwclimb.autotest");
-    private static final boolean EVERY = Boolean.getBoolean("botwclimb.record"); // -Precord: one frame per tick, before, during and after both rides (for a video)
+    private static final boolean EVERY = Boolean.getBoolean("botwclimb.record"); // -Precord: a 60 fps video (three frames per tick) of before, during and after both rides
     private static final boolean COLORS = Boolean.getBoolean("botwclimb.colors"); // -Pcolors: a colour per body part on the default skins, to read a pose from a frame (1.21.1 only)
     private static int recN;
+    //? if <1.21.5 {
+    private static final boolean PIPE = EVERY; // straight into the video encoder (dev/VideoPipe.java)
+    //?} else {
+    /*private static final boolean PIPE = false; // a picture per tick
+    *///?}
     private static final boolean SCREENS = Boolean.getBoolean("botwclimb.screens"); // -Pscreens: the terminal screen as host, joiner and guest, with pretend friends, then quit
     private static final boolean OUTLINE = Boolean.getBoolean("botwclimb.outline"); // -Poutline: straight to a plot corner (no rides) to film the outline, then quit
     private static final boolean SHADOW = Boolean.getBoolean("botwclimb.shadow"); // -Pshadow: close-ups of the terminal's and altar's shadow on a red floor
@@ -48,7 +53,10 @@ public final class AutoShots {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         if (!ON) return;
-        if (EVERY) com.botwclimb.client.shrine.totk.TotkRide.recordClock += 1f;
+        if (EVERY) {
+            com.botwclimb.client.shrine.totk.TotkRide.recordClock += 1f;
+            com.botwclimb.client.shrine.totk.TotkRide.recordPartial = 0f;
+        }
         Minecraft mc = Minecraft.getInstance();
         AutoConfirm.pump(mc);
         if (mc.level == null || mc.player == null || mc.getSingleplayerServer() == null) return;
@@ -76,6 +84,12 @@ public final class AutoShots {
                     com.botwclimb.client.ClientConfig.set(com.botwclimb.client.ClientConfig.plotOutlineValue(), true);
                     server.execute(AutoShots::toOutline);
                     stage = 30;
+                    wait = 0;
+                    return;
+                }
+                if (Boolean.getBoolean("botwclimb.ascend")) { // -Pascend: film an Ascend through a ceiling
+                    server.execute(AutoShots::prepareAscend);
+                    stage = 70;
                     wait = 0;
                     return;
                 }
@@ -199,6 +213,23 @@ public final class AutoShots {
                     mc.setScreen(new com.botwclimb.client.guide.GuideScreen(scenes, guideScene, null));
                 }
             }
+            case 70 -> { // in a cave under real ground: Ascend to the surface, look round a moment, Descend back into the cave, then quit
+                if (wait >= 10) rec();
+                if (wait == 30) server.execute(() -> com.botwclimb.common.ascend.Ascend.request(player()));
+                if (wait == 34 && MudHandClient.get(mc.player.getId()) == null) BotwClimb.LOGGER.warn("AutoShots: the Ascend did not start");
+                if (wait > 40 && MudHandClient.get(mc.player.getId()) == null && ++ascendAfter == 20) {
+                    if (descended) {
+                        BotwClimb.LOGGER.info("AutoShots finished");
+                        mc.stop();
+                        stage = 6;
+                    } else {
+                        descended = true;
+                        ascendAfter = -1000;
+                        server.execute(() -> com.botwclimb.common.ascend.Ascend.request(player())); // still standing where the Ascend came up: the same key takes them back down
+                    }
+                }
+                if (descended && ascendAfter < 0 && wait > 40 && MudHandClient.get(mc.player.getId()) != null) ascendAfter = 0; // count again once the Descend has begun
+            }
             case 30 -> { // the outline: hold the view while it is filmed, a still at the end, then quit
                 if (wait == 300) snap("plot_outline.png");
                 if (wait == 310) mc.stop();
@@ -259,11 +290,15 @@ public final class AutoShots {
 
     /** The number of the next recorded frame (to line sounds up with the video). */
     public static int frame() {
-        return recN;
+        return PIPE ? VideoPipe.frames() : recN;
     }
 
     private static void rec() {
         if (!EVERY || shotNow) return;
+        if (PIPE) {
+            if (!(Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen)) VideoPipe.tick();
+            return;
+        }
         shotNow = true;
         shotName = String.format("rec_%04d.png", recN++);
     }
@@ -304,7 +339,13 @@ public final class AutoShots {
     }
 
     @SubscribeEvent
+    public static void beforeFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) {
+        if (ON && PIPE) VideoPipe.before(event.getPartialTick());
+    }
+
+    @SubscribeEvent
     public static void frame(net.neoforged.neoforge.client.event.RenderFrameEvent.Post event) {
+        if (ON && PIPE) VideoPipe.after(event.getPartialTick());
         if (!ON || !shotNow || Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return; // after the whole frame, GUI included
         shotNow = false;
         Minecraft mc = Minecraft.getInstance();
@@ -335,6 +376,38 @@ public final class AutoShots {
             level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "time set midnight");
         p.teleportTo(base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
         p.setYRot(-90f);
+    }
+
+    private static int ascendAfter;
+
+    private static boolean descended;
+
+    /** A land spot near the player, and a lit 7 x 7 room, 7 high, dug four blocks under its surface (real ground overhead), the player in the middle of it. */
+    private static void prepareAscend() {
+        ServerPlayer p = player();
+        if (com.botwclimb.common.Compat.level(p) != p.level().getServer().overworld()) com.botwclimb.common.Compat.teleport(p, p.level().getServer().overworld(), 0.5, 100, 0.5, 0f, 0f);
+        ServerLevel level = com.botwclimb.common.Compat.level(p);
+        p.setGameMode(GameType.SURVIVAL);
+        p.getInventory().clearContent();
+        if (EVERY) level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "tick rate 5");
+        level.setDayTime(6000);
+        BlockPos spot = null;
+        for (int r = 0; r < 200 && spot == null; r += 8) for (int a = 0; a < 8 && spot == null; a++) { // the nearest dry, open ground
+            int x = p.blockPosition().getX() + (int) (r * Math.cos(a * Math.PI / 4)), z = p.blockPosition().getZ() + (int) (r * Math.sin(a * Math.PI / 4));
+            level.getChunkAt(new BlockPos(x, 0, z));
+            int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
+            var ground = level.getBlockState(new BlockPos(x, top - 1, z));
+            if (ground.getFluidState().isEmpty() && (ground.is(Blocks.GRASS_BLOCK) || ground.is(Blocks.DIRT) || ground.is(Blocks.SAND) || ground.is(Blocks.STONE))) spot = new BlockPos(x, top, z);
+        }
+        if (spot == null) spot = p.blockPosition();
+        int floor = spot.getY() - 11;
+        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) {
+            level.setBlock(spot.offset(x, floor - 1 - spot.getY(), z), Blocks.STONE.defaultBlockState(), 2);
+            for (int y = 0; y < 7; y++) level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.AIR.defaultBlockState(), 2);
+        }
+        for (int x = -3; x <= 3; x += 2) for (int z = -3; z <= 3; z += 2) // light all over, so the cave is as bright as the plot pad
+            level.setBlock(new BlockPos(spot.getX() + x, floor + 6, spot.getZ() + z), Blocks.LIGHT.defaultBlockState(), 2);
+        com.botwclimb.common.Compat.teleport(p, level, spot.getX() + 0.5, floor, spot.getZ() + 0.5, -90f, 8f);
     }
 
     /** A red concrete floor (so a shadow shows), a terminal three blocks east and an altar three blocks west of the pad's middle. */

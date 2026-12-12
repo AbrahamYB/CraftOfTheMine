@@ -611,12 +611,12 @@ public final class TotkRide {
         return 360f * (x < 0.5f ? x * x / 0.75f : (x - 0.25f) / 0.75f);
     }
 
-    /** While a video is recorded (-Precord) the effects run on this clock, which the harness steps once per tick: each saved frame is then exactly 1/20 s on, however long saving the last one took. */
-    public static float recordClock;
+    /** While a video is recorded (-Precord) the effects run on this clock, which the harness steps once per tick, plus the part of the tick being drawn: the frames are then evenly spaced however long saving the last one took. */
+    public static float recordClock, recordPartial;
     private static final boolean RECORDING = Boolean.getBoolean("botwclimb.record");
 
     private static float clk() {
-        return RECORDING ? recordClock : net.minecraft.Util.getMillis() / 50f;
+        return RECORDING ? recordClock + recordPartial : net.minecraft.Util.getMillis() / 50f;
     }
 
     /** Follows the rider's own ride: when its phase began and when the void starts and ends. Safe to call as often as needed. */
