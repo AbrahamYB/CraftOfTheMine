@@ -646,7 +646,7 @@ public final class TotkRide {
             phaseClk = c;
         }
         float tp = c - phaseClk, h = (float) (mc.player.getY() - s.startY());
-        boolean want = phase == 3 || phase == 2 && (tp >= (kind == 1 ? CUT_HOME : CUT_UP) || kind == 0 && mc.player.getDeltaMovement().y > 0.4) || phase == 4 && (h > land() || s.ascend() && kind == 0 && tp < TerminalRide.DROP_TICKS - 2 || s.ascend() && kind == 1 && (mc.level.getGameTime() == s.phaseSince() || mc.player.getY() >= mc.player.yo && voidOn && mc.level.getGameTime() - s.phaseSince() < 8)) || loading; // an Ascend waits on the ground in it as long as a ride to a plot falls; a Descend comes out of it already falling (the drop starts a moment after the move) and once the camera has settled there (RideCameraMixin); going up, also the moment the climb starts: the server counts from when it began the phase, which is a little before this client heard of it, so the climb could show a frame or two in the world before the cut (a jump of the rider and the spiral)
+        boolean want = phase == 3 || phase == 2 && (tp >= (kind == 1 ? CUT_HOME : CUT_UP) || kind == 0 && !s.ascend() && mc.player.getDeltaMovement().y > 0.4) || phase == 4 && (h > land() || s.ascend() && kind == 0 && tp < TerminalRide.DROP_TICKS - 2 || s.ascend() && kind == 1 && (mc.level.getGameTime() == s.phaseSince() || mc.player.getY() >= mc.player.yo && voidOn && mc.level.getGameTime() - s.phaseSince() < 8)) || loading; // an Ascend waits on the ground in it as long as a ride to a plot falls; a Descend comes out of it already falling (the drop starts a moment after the move) and once the camera has settled there (RideCameraMixin); going up to a plot (an Ascend may float that fast to a high ceiling, and never climbs), also the moment the climb starts: the server counts from when it began the phase, which is a little before this client heard of it, so the climb could show a frame or two in the world before the cut (a jump of the rider and the spiral)
         if (want && !voidOn) {
             voidOn = true;
             voidClk = c;
@@ -751,8 +751,9 @@ public final class TotkRide {
             // come out of the void, and once they land it winds away from the top down to the ground over 0.55 s
             float k = up ? (s.phase() == 1 ? smooth((now - s.since() - 28f) / 14f) : 1f) : (s.phase() == 4 ? 1f : 1f - smooth((now - s.phaseSince()) / 11f));
             if (k <= 0.01f) continue;
+            double rise = up && s.ascend() ? Mth.lerp(partial, p.yo, p.getY()) - s.startY() - 4.5 : 0, along = rise > 0 ? rise - 2.5 * (1 - Math.exp(-rise / 2.5)) : 0; // under a high ceiling an Ascend floats further than the ribbons reach: from 4.5 blocks up they ease into rising along
             ps.pushPose();
-            ps.translate(Mth.lerp(partial, p.xo, p.getX()) - cam.x, s.startY() + 0.03 - cam.y, Mth.lerp(partial, p.zo, p.getZ()) - cam.z);
+            ps.translate(Mth.lerp(partial, p.xo, p.getX()) - cam.x, s.startY() + 0.03 + along - cam.y, Mth.lerp(partial, p.zo, p.getZ()) - cam.z);
             ps.scale(0.9375f, 0.9375f, 0.9375f); // the size they had when drawn with the player model
             helix(vc, ps.last(), now * (home ? 0.3f : 0.2f), k, body ? 2 : 1); // coming home it turns faster, with the rider
             ps.popPose();
