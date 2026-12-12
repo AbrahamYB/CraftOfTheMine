@@ -83,6 +83,7 @@ neoForge {
 
             if (project.hasProperty('colors')) systemProperty 'botwclimb.colors', 'true' // -Pcolors: a colour per body part on the default skins
             if (project.hasProperty('record')) systemProperty 'botwclimb.record', 'true' // -Precord: a 60 fps video, encoded on the GPU (run-auto/rec.mp4)
+            if (project.hasProperty('cape')) systemProperty 'botwclimb.cape', 'true' // -Pcape: the rider wears a cape
             if (project.hasProperty('ascend')) systemProperty 'botwclimb.ascend', 'true' // -Pascend: film an Ascend through a ceiling
             if (project.hasProperty('shadow')) systemProperty 'botwclimb.shadow', 'true' // -Pshadow: shadow close-ups
             if (project.hasProperty('night')) systemProperty 'botwclimb.night', 'true' // -Pnight: the rides at midnight

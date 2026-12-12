@@ -69,6 +69,7 @@ public final class AutoShots {
         switch (stage) {
             case 0 -> { // let the world settle, then lay the pad and press the button for plot 1
                 if (COLORS && wait == 5) colorSkin();
+                if (Boolean.getBoolean("botwclimb.cape") && wait == 5) cape(); // -Pcape: the rider wears one (1.21.1 only)
                 if (wait < 150) return;
                 if (Boolean.getBoolean("botwclimb.guide")) { // -Pguide: film our guide scenes, three frames per tick (a 60 fps video)
                     stage = 55;
@@ -284,6 +285,26 @@ public final class AutoShots {
                 Minecraft.getInstance().getTextureManager().register(net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/entity/player/" + model + "/" + name + ".png"),
                         new net.minecraft.client.renderer.texture.DynamicTexture(img));
             }
+        }
+        //?}
+    }
+
+    private static void cape() {
+        //? if <1.21.2 {
+        var img = new com.mojang.blaze3d.platform.NativeImage(64, 32, true);
+        for (int x = 0; x < 22; x++) for (int y = 0; y < 17; y++) img.setPixelRGBA(x, y, (y / 3 + x / 3) % 2 == 0 ? 0xFF2030D0 : 0xFF30B0F0);
+        var id = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "dev_cape");
+        Minecraft mc = Minecraft.getInstance();
+        mc.getTextureManager().register(id, new net.minecraft.client.renderer.texture.DynamicTexture(img));
+        try {
+            var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+            var f = net.minecraft.client.multiplayer.PlayerInfo.class.getDeclaredField("skinLookup");
+            f.setAccessible(true);
+            var k = info.getSkin();
+            java.util.function.Supplier<net.minecraft.client.resources.PlayerSkin> worn = () -> new net.minecraft.client.resources.PlayerSkin(k.texture(), k.textureUrl(), id, k.elytraTexture(), k.model(), k.secure());
+            f.set(info, worn);
+        } catch (ReflectiveOperationException e) {
+            BotwClimb.LOGGER.warn("AutoShots: no cape", e);
         }
         //?}
     }
