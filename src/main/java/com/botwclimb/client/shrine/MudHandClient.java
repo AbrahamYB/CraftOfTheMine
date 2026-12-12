@@ -18,8 +18,8 @@ import java.util.Map;
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class MudHandClient {
-    /** since: game tick the ride began; phaseSince: game tick of the latest phase change. */
-    public record State(int phase, long since, long phaseSince, float startY, int kind) {
+    /** since: game tick the ride began; phaseSince: game tick of the latest phase change; ascend: an Ascend or Descend, not a plot trip. */
+    public record State(int phase, long since, long phaseSince, float startY, int kind, boolean ascend) {
         /** True while the rider is being carried up into the sky (as against sinking through the ground, or coming down). */
         public boolean rising() {
             return phase == 2 && kind == 0;
@@ -56,7 +56,7 @@ public final class MudHandClient {
         }
         long now = mc.level.getGameTime();
         State old = RIDES.get(p.entityId());
-        RIDES.put(p.entityId(), new State(p.phase(), old == null ? now : old.since(), now, p.startY(), p.kind()));
+        RIDES.put(p.entityId(), new State(p.phase(), old == null ? now : old.since(), now, p.startY(), p.kind() & 1, (p.kind() & TerminalRidePayload.ASCEND) != 0));
     }
 
     /**

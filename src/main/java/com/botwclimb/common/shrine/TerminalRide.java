@@ -68,6 +68,11 @@ public final class TerminalRide {
         /** Coming home: the rider's game has loaded the world they were moved to; until then (at most LOAD_WAIT ticks) the drop waits at the top, or a slow load would hide most of it. */
         boolean loaded;
         int waited;
+        /** Ascend and Descend: the ride ends at this spot in the same world (feet x, y, z) instead of a plot, dropping from at most {@code room} blocks above it. */
+        double[] spot;
+        double room;
+        /** Ascend: the float's speed is scaled by this so the head meets the ceiling when a ride to a plot stops dead (the rumble and the camera's jolt). */
+        double floatScale = 1;
 
         Ride(int target, ServerPlayer p) {
             this.target = target;
@@ -92,8 +97,42 @@ public final class TerminalRide {
 
     /** @param target {@link PlotTravel#OWN}, {@link PlotTravel#VISIT} or {@link PlotTravel#RETURN} */
     public static void start(ServerPlayer p, int target) {
+        start(p, target, null, 0);
+    }
+
+    /**
+     * Ascend (up, the ride to a plot) or Descend (down, the ride home), the same ride in every beat, ending at {@code spot} in this world:
+     * the rider comes down onto it from as high as the ride would (at most {@code room} blocks of open air above it).
+     */
+    public static void startTo(ServerPlayer p, boolean down, double x, double y, double z, double room, double headroom) {
+        start(p, down ? PlotTravel.RETURN : PlotTravel.OWN, new double[] {x, y, z}, room);
+        Ride r = RIDES.get(p.getUUID());
+        if (r != null) r.floatScale = headroom / FLOAT_HEIGHT;
+    }
+
+    /** Ticks an Ascend's float takes to bring the head to the ceiling. */
+    private static final int HIT_TICKS = FLOAT_RISE - 3;
+    /** Blocks a ride up floats in HIT_TICKS. */
+    private static final double FLOAT_HEIGHT;
+    static {
+        double h = 0;
+        for (int t = 1; t <= HIT_TICKS; t++) h += FLOAT_SPEED + FLOAT_ACCEL * t;
+        FLOAT_HEIGHT = h;
+    }
+
+    /** Ticks of the climb (after the float) a ride up takes to rise RISE_HEIGHT: an Ascend, held under its ceiling, keeps to it so its void lasts as long. */
+    private static final int CLIMB_TICKS;
+    static {
+        int t = 0;
+        for (double h = 0; h < RISE_HEIGHT; ) h += Math.min(MAX_SPEED, START_SPEED + ACCEL * ++t);
+        CLIMB_TICKS = t;
+    }
+
+    private static void start(ServerPlayer p, int target, double[] spot, double room) {
         if (isRiding(p)) return;
         Ride r = new Ride(target, p);
+        r.spot = spot;
+        r.room = room;
         RIDES.put(p.getUUID(), r);
         p.setNoGravity(true);
         p.getPersistentData().putBoolean(RIDING_TAG, true); // no gravity is saved with the player, so a ride cut short must be undone on the next login
@@ -122,9 +161,13 @@ public final class TerminalRide {
                     if (sunk >= SINK_DEPTH || r.phaseT >= RISE_MAX + SINK_DELAY || r.phaseT > 6 + SINK_DELAY && sunk < 0.5 * (r.phaseT - SINK_DELAY)) next(p, r, 3);
                 } else {
                     int climb = r.phaseT - FLOAT_TICKS; // first the rider only floats up a little (the clients cut to the void as that ends), then climbs
-                    lift(p, climb <= 0 ? (r.phaseT <= FLOAT_RISE ? FLOAT_SPEED + FLOAT_ACCEL * r.phaseT : 0.0) : Math.min(MAX_SPEED, START_SPEED + ACCEL * climb));
                     double risen = p.getY() - r.y;
+                    double v = climb <= 0 ? (r.phaseT <= FLOAT_RISE ? FLOAT_SPEED + FLOAT_ACCEL * r.phaseT : 0.0) : Math.min(MAX_SPEED, START_SPEED + ACCEL * climb);
+                    if (r.spot != null && climb <= 0) // an Ascend: quicker or slower, so the head meets the ceiling at the rumble; then pressed lightly against it, in case a late packet left it short
+                        v = r.phaseT <= HIT_TICKS ? v * r.floatScale : 0.1;
+                    lift(p, v);
                     boolean stuck = climb > 6 && risen < 0.5 * climb; // a ceiling stops the rise
+                    if (r.spot != null) stuck = climb >= CLIMB_TICKS; // an Ascend is under its ceiling: it stays in the void as long as a ride to a plot climbs
                     if (risen >= RISE_HEIGHT || climb >= RISE_MAX || stuck) next(p, r, 3);
                 }
             }
@@ -159,6 +202,18 @@ public final class TerminalRide {
      * mud simply carries on down. If there is no such place the ride comes back down where it began.
      */
     private static void travel(ServerPlayer p, Ride r) {
+        if (r.spot != null) { // Ascend / Descend: the same world, the spot worked out when it began
+            double rise = Math.min(r.room, r.sink ? HOME_DROP : RISE_HEIGHT);
+            r.loaded = false;
+            r.waited = 0;
+            r.x = r.spot[0];
+            r.y = r.spot[1];
+            r.z = r.spot[2];
+            p.teleportTo(r.x, r.y + rise, r.z);
+            p.noPhysics = false;
+            hold(p);
+            return;
+        }
         PlotTravel.Arrival a = PlotTravel.arrival(p, r.target, r.sink ? HOME_DROP : p.getY() - r.y); // both ways the rider comes down out of the sky
         if (a == null) {
             LOG.warn("Terminal ride of {} has nowhere to go (target {}); it comes back down here", p.getName().getString(), r.target);
@@ -271,6 +326,6 @@ public final class TerminalRide {
     }
 
     private static void send(ServerPlayer p, Ride r) {
-        com.botwclimb.common.Net.toWatchers(p, new TerminalRidePayload(p.getId(), r.phase, (float) r.y, r.sink ? 1 : 0), true);
+        com.botwclimb.common.Net.toWatchers(p, new TerminalRidePayload(p.getId(), r.phase, (float) r.y, (r.sink ? 1 : 0) | (r.spot != null ? TerminalRidePayload.ASCEND : 0)), true);
     }
 }

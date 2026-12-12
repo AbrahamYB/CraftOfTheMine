@@ -646,7 +646,7 @@ public final class TotkRide {
             phaseClk = c;
         }
         float tp = c - phaseClk, h = (float) (mc.player.getY() - s.startY());
-        boolean want = phase == 3 || phase == 2 && (tp >= (kind == 1 ? CUT_HOME : CUT_UP) || kind == 0 && mc.player.getDeltaMovement().y > 0.4) || phase == 4 && h > land() || loading; // going up, also the moment the climb starts: the server counts from when it began the phase, which is a little before this client heard of it, so the climb could show a frame or two in the world before the cut (a jump of the rider and the spiral)
+        boolean want = phase == 3 || phase == 2 && (tp >= (kind == 1 ? CUT_HOME : CUT_UP) || kind == 0 && mc.player.getDeltaMovement().y > 0.4) || phase == 4 && (h > land() || s.ascend() && kind == 1 && (mc.level.getGameTime() == s.phaseSince() || mc.player.getY() >= mc.player.yo && voidOn && mc.level.getGameTime() - s.phaseSince() < 8)) || loading; // a Descend comes out of it already falling (the drop starts a moment after the move) and once the camera has settled there (RideCameraMixin); going up, also the moment the climb starts: the server counts from when it began the phase, which is a little before this client heard of it, so the climb could show a frame or two in the world before the cut (a jump of the rider and the spiral)
         if (want && !voidOn) {
             voidOn = true;
             voidClk = c;
@@ -1564,6 +1564,8 @@ public final class TotkRide {
     private static boolean voidWas;
     /** When the ascent's rumble started (wall clock, ticks). */
     private static float shakeClk = -1e9f;
+    /** Ascend: the rider's head was against the ceiling at the last tick. */
+    private static boolean touched;
     /** The camera's jolt with the rumble, measured frame by frame on the footage (ascent.mp4 2.33 - 2.64 s): where the picture sits, as a share of the screen height (positive is down), 60 a second. */
     private static final float[] SHAKE = {0f, 0.054f, 0.059f, 0.051f, 0.036f, 0.020f, 0.005f, 0.016f, 0.031f, 0.043f, 0.053f, 0.053f, 0.032f, 0.009f, -0.021f, -0.023f, -0.014f, -0.009f, -0.001f, 0f};
 
@@ -1583,7 +1585,14 @@ public final class TotkRide {
         sync(mc);
         if (mc.level == null) return;
         // going up the recording starts as the rider stops dead, 24 ticks before the cut: its rumble is the hit before passing through, with the camera's jolt, and its second swell (1.3 s in) the entry into the void
-        if (kind == 0 && (phase == 2 && clk() - phaseClk >= SWIM_AT || voidOn) && PLAYED.add("up:" + rideSince)) {
+        MudHandClient.State own = mc.player == null ? null : MudHandClient.get(mc.player.getId());
+        boolean rumble = phase == 2 && clk() - phaseClk >= SWIM_AT;
+        if (own != null && own.ascend() && own.rising()) { // an Ascend: when the head meets the ceiling, a tick later so that the picture (drawn between ticks) has got there too, never before
+            boolean touching = com.botwclimb.common.ascend.Ascend.headroom(mc.player, 1) < 0.01;
+            rumble = touching && touched && clk() - phaseClk >= SWIM_AT - 4 || clk() - phaseClk >= SWIM_AT + 10;
+            touched = touching;
+        } else touched = false;
+        if (kind == 0 && (rumble || voidOn) && PLAYED.add("up:" + rideSince)) {
             hear(mc, com.botwclimb.BotwClimb.SOUND_RIDE_VOID_UP.get());
             shakeClk = clk();
         }
