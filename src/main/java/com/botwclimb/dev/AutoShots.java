@@ -359,6 +359,22 @@ public final class AutoShots {
         player().teleportTo(t.getX() - 2.5, t.getY(), t.getZ() + 0.5);
     }
 
+    //? if <1.21.2 {
+    private static final float SIDE = Float.parseFloat(System.getProperty("botwclimb.side", "0")); // -Pside[=degrees]: the rider drawn turned, to see a ride from the side
+
+    @SubscribeEvent
+    public static void turned(net.neoforged.neoforge.client.event.RenderPlayerEvent.Pre event) {
+        if (!ON || SIDE == 0f) return;
+        event.getPoseStack().pushPose();
+        event.getPoseStack().mulPose(com.mojang.math.Axis.YP.rotationDegrees(SIDE));
+    }
+
+    @SubscribeEvent
+    public static void turnedBack(net.neoforged.neoforge.client.event.RenderPlayerEvent.Post event) {
+        if (ON && SIDE != 0f) event.getPoseStack().popPose();
+    }
+    //?}
+
     @SubscribeEvent
     public static void beforeFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) {
         if (ON && PIPE) VideoPipe.before(event.getPartialTick());
