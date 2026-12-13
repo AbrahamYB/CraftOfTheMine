@@ -22,10 +22,13 @@ public final class TotkCloth {
     /** How much of the rider's turning leaves the cape behind: all of it would hold it straight out like a disc. */
     private static final float TURN = 0.45f;
 
+    /** How much of the way out of a leg the cloth is pushed in a step: not all at once, or each kick knocks it. */
+    private static final float LEGS = 0.25f;
+
     private static final class Cloth {
         final float[] now = new float[NY * 3], before = new float[NY * 3], shown = new float[N * 3], normals = new float[N * 3]; // now, before: the middle line
         long ride;
-        float clock, left, turn, height, speed, wave; // speed: how fast the rider rises (pixels a tick); wave: how far the ripple has run down the cape
+        float clock, left, turn, height, speed, last; // speed: how fast the rider rises (pixels a tick); last: how far they turned in the last step
         boolean hud;
     }
 
@@ -37,9 +40,9 @@ public final class TotkCloth {
     }
 
     /** Something the cape rests on: a box of the body, turned as the model is posed. Points inside are pushed out of its back. */
-    private record Solid(org.joml.Matrix4f to, org.joml.Matrix4f from, float halfX, float y0, float y1, float back, float front) {
-        static Solid of(org.joml.Matrix4f at, float halfX, float y0, float y1, float back, float front) {
-            return new Solid(at, new org.joml.Matrix4f(at).invert(), halfX, y0, y1, back + 0.7f, front);
+    private record Solid(org.joml.Matrix4f to, org.joml.Matrix4f from, float halfX, float y0, float y1, float back, float front, float firm) {
+        static Solid of(org.joml.Matrix4f at, float halfX, float y0, float y1, float back, float front, float firm) {
+            return new Solid(at, new org.joml.Matrix4f(at).invert(), halfX, y0, y1, back + 0.7f, front, firm);
         }
     }
 
@@ -50,14 +53,14 @@ public final class TotkCloth {
     private static Solid[] solids(net.minecraft.client.model.PlayerModel<?> m, org.joml.Matrix4f torso) {
         org.joml.Matrix4f none = new org.joml.Matrix4f();
         java.util.List<Solid> out = new java.util.ArrayList<>();
-        out.add(Solid.of(at(none, m.head), 5f, -8f, -2f, 4f, -4f));
+        out.add(Solid.of(at(none, m.head), 5f, -8f, -2f, 4f, -4f, 1f));
         for (var leg : new net.minecraft.client.model.geom.ModelPart[] {m.rightLeg, m.leftLeg}) {
             org.joml.Matrix4f hip = at(none, leg);
             var knee = com.botwclimb.client.PlayerJoints.joint(leg);
-            out.add(Solid.of(hip, 6f, 0f, knee == null ? 12f : 6f, 2f, -2.5f));
-            if (knee != null) out.add(Solid.of(at(hip, knee), 6f, 0f, 6f, 2f - knee.z, -2.5f - knee.z));
+            out.add(Solid.of(hip, 6f, 0f, knee == null ? 12f : 6f, 2f, -2.5f, LEGS));
+            if (knee != null) out.add(Solid.of(at(hip, knee), 6f, 0f, 6f, 2f - knee.z, -2.5f - knee.z, LEGS));
         }
-        out.add(Solid.of(torso, 99f, -0.5f, 12f, 2f, -99f)); // last, so that nothing is ever left in the back
+        out.add(Solid.of(torso, 99f, -0.5f, 12f, 2f, -99f, 1f)); // last, so that nothing is ever left in the back
         return out.toArray(new Solid[0]);
     }
 
@@ -94,7 +97,7 @@ public final class TotkCloth {
         }
 
         boolean hud = TotkRide.drawingHud();
-        float clock = TotkRide.clothClock(), now = p.level().getGameTime() + partial, tp = now - s.phaseSince();
+        float now = p.level().getGameTime() + partial, clock = hud ? TotkRide.clothClock() : now, tp = now - s.phaseSince();
         // how the rider has turned and risen, which the cloth is left behind by
         float turn = hud ? TotkRide.voidTurn() : (TotkRide.spin(p.getId(), partial) - net.minecraft.util.Mth.rotLerp(partial, p.yBodyRotO, p.yBodyRot)) * net.minecraft.util.Mth.DEG_TO_RAD;
         float height = hud ? 0f : (float) (net.minecraft.util.Mth.lerp(partial, p.yo, p.getY()) - s.startY()) - TotkRide.sunk(p, partial);
@@ -108,8 +111,8 @@ public final class TotkCloth {
             c.height = height;
             c.hud = hud;
         }
-        if (!TotkRide.behindVoid(p) && clock > c.clock) {
-            float time = Math.min(clock - c.clock, 3f);
+        if (!TotkRide.behindVoid(p) && (clock > c.clock || c.hud != hud)) {
+            float time = c.hud == hud ? Math.min(clock - c.clock, 3f) : H; // the void and the world are drawn by different clocks
             float turned = c.hud == hud ? net.minecraft.util.Mth.clamp((float) Math.IEEEremainder(turn - c.turn, 2 * Math.PI), -1.2f * time - 0.05f, 1.2f * time + 0.05f) : 0f;
             float rise = c.hud == hud ? (height - c.height) * 17f / time : 0f;
             if (Math.abs(rise) > 60f) rise = 0f; // moved there, not risen
@@ -124,7 +127,6 @@ public final class TotkCloth {
                     c.now[j * 3 + 2] = c.before[j * 3 + 2] = v.z;
                 }
             }
-            float was = c.height;
             c.clock = clock;
             c.turn = turn;
             c.height = height;
@@ -137,41 +139,42 @@ public final class TotkCloth {
                 float[] neck = {(held[0] + held[NX * 3 - 3]) / 2, (held[1] + held[NX * 3 - 2]) / 2, (held[2] + held[NX * 3 - 1]) / 2}, from = {c.now[0], c.now[1], c.now[2]};
                 for (int k = 1; k <= n; k++) {
                     for (int q = 0; q < 3; q++) c.now[q] = net.minecraft.util.Mth.lerp((float) k / n, from[q], neck[q]);
-                    step(c, solids, turned / n * TURN, rise);
+                    step(c, solids, turned / time * H * TURN, rise); // at the speed they turn now, not all that this frame turned: frames and steps do not line up, and it would come in lumps
                 }
-            } else { // too short a frame for a step: keep what it moved for the next one
-                c.turn -= turned;
-                c.height = was;
             }
         }
 
         // between the last two steps, and from and back to vanilla's cape at the ends of the ride
         float end = s.phase() == 5 && !hud ? tp - ((s.kind() == 1 ? com.botwclimb.common.shrine.TerminalRide.LANDED_HOME : com.botwclimb.common.shrine.TerminalRide.ARRIVE) - 14f) : 0f;
         float w = smooth((now - s.since()) / 8f) * (1f - smooth(end / 12f)), f = net.minecraft.util.Mth.clamp(c.left / H, 0f, 1f);
-        sheet(c, held, f, TotkRide.clothShake(p, partial), clock);
+        sheet(c, held, f);
         for (int q = 0; q < N * 3; q++) c.shown[q] = net.minecraft.util.Mth.lerp(w, stiff[q], c.shown[q]);
         mesh(c, body, normal, vc, light, overlay);
         return true;
     }
 
     /** Lays the sheet out along the middle line: every row level with the shoulders, turning only as far as the line bends under it. */
-    private static void sheet(Cloth c, float[] held, float f, float shaken, float clock) {
+    private static void sheet(Cloth c, float[] held, float f) {
         float[] l = new float[NY * 3];
         for (int q = 0; q < l.length; q++) l[q] = net.minecraft.util.Mth.lerp(f, c.before[q], c.now[q]);
+        float back = -(1f - f) * c.last, cos = (float) Math.cos(back), sin = (float) Math.sin(back); // both are as seen after the last step's turn, of which only this much has been drawn
+        for (int q = 0; q < l.length; q += 3) {
+            float x = l[q], z = l[q + 2];
+            l[q] = x * cos + z * sin;
+            l[q + 2] = z * cos - x * sin;
+        }
         for (int k = 0; k < 3; k++) l[k] = (held[k] + held[(NX - 1) * 3 + k]) / 2;
         org.joml.Vector3f top = new org.joml.Vector3f(held[(NX - 1) * 3] - held[0], held[(NX - 1) * 3 + 1] - held[1], held[(NX - 1) * 3 + 2] - held[2]).normalize();
         org.joml.Vector3f along = new org.joml.Vector3f(), across = new org.joml.Vector3f(), out = new org.joml.Vector3f();
-        float fast = Math.abs(c.speed) / FASTEST, full = Math.max(-c.speed, 0f) / FASTEST; // full: falling, it fills with air
+        float full = Math.max(-c.speed, 0f) / FASTEST; // full: falling, it fills with air
         for (int j = 0; j < NY; j++) {
             int u = Math.max(j - 1, 0) * 3, d = Math.min(j + 1, NY - 1) * 3;
             along.set(l[d] - l[u], l[d + 1] - l[u + 1], l[d + 2] - l[u + 2]).normalize();
             float down = j / (NY - 1f), dot = top.dot(along) * 0.6f * Math.min(down * 3f, 1f);
             across.set(top).sub(along.x * dot, along.y * dot, along.z * dot).normalize();
             across.cross(along, out).normalize();
-            // one ripple after another runs down to the hem, as strong as the air along it; and the rumble's quick tremble. Outwards only: the body is behind it
-            float ripple = 1.1f * fast * down * (1f + (float) Math.sin(6.5f * down - c.wave)) + 2f * shaken * down * (1f + (float) Math.sin(8f * down - 2.2f * clock));
             for (int i = 0; i < NX; i++) {
-                float x = (i - (NX - 1) / 2f) * DX, r = x / 5f, o = ripple + (0.9f * full * (float) Math.sin(Math.PI * down) + 0.3f * down) * (1f - r * r);
+                float x = (i - (NX - 1) / 2f) * DX, r = x / 5f, o = (0.9f * full * (float) Math.sin(Math.PI * down) + 0.3f * down) * (1f - r * r);
                 int q = (j * NX + i) * 3;
                 c.shown[q] = l[j * 3] + across.x * x + out.x * o;
                 c.shown[q + 1] = l[j * 3 + 1] + across.y * x + out.y * o;
@@ -190,9 +193,9 @@ public final class TotkCloth {
         float[] a = c.now, b = c.before;
         float was = c.speed;
         c.speed += (rise - c.speed) * (1f - (float) Math.exp(-1.5f * H));
-        c.wave += (0.35f + 0.75f * Math.abs(c.speed) / FASTEST) * H;
         // seen from the rider: what they speed up by the cloth lags by, and the air comes past as fast as they go; falling, it also gets in between the cape and the back
-        float lag = c.speed - was, airY = c.speed, airZ = 0.7f * Math.max(-c.speed, 0f), take = 1f - (float) Math.exp(-AIR * H);
+        c.last = turned;
+        float lag = c.speed - was, airY = c.speed, airZ = 1.2f * Math.max(-c.speed, 0f), take = 1f - (float) Math.exp(-AIR * H);
         float cos = (float) Math.cos(turned), sin = (float) Math.sin(turned);
         for (int q = 3; q < a.length; q += 3) {
             for (float[] e : new float[][] {a, b}) { // the rider turned: the cloth, and the way it was going, stays where it was in the world
@@ -230,7 +233,7 @@ public final class TotkCloth {
             POINT.set(a[q], a[q + 1], a[q + 2]);
             o.from.transformPosition(POINT);
             if (Math.abs(POINT.x) > o.halfX || POINT.y < o.y0 || POINT.y > o.y1 || POINT.z >= o.back || POINT.z < o.front) continue;
-            POINT.z = o.back;
+            POINT.z += (o.back - POINT.z) * o.firm;
             o.to.transformPosition(POINT);
             b[q] += (POINT.x - a[q]) * 0.85f; // it comes to rest on the body instead of bouncing off
             b[q + 1] += (POINT.y - a[q + 1]) * 0.85f;
