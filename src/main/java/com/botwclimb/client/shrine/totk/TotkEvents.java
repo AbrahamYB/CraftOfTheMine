@@ -18,6 +18,8 @@ public final class TotkEvents {
     public static void onTick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         var mc = net.minecraft.client.Minecraft.getInstance();
         TotkRide.sounds(mc);
+        //? if <1.21.2
+        TotkCloth.tick();
         var s = mc.player == null ? null : com.botwclimb.client.shrine.MudHandClient.get(mc.player.getId());
         if (s != null) mc.player.resetFallDistance(); // the ride carries the player down without gravity; counted as a fall, letting go would play the fall's thud
         if (s != null && s.phase() == 4 && s.kind() == 1 && !(mc.screen instanceof ReceivingLevelScreen) && s.phaseSince() * 31 + mc.level.dimension().toString().hashCode() != loadedSent) { // coming home, the world is in view: the drop may start (said once per world, so a message sent before the move is said again after it)

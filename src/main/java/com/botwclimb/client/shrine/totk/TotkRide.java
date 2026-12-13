@@ -252,6 +252,34 @@ public final class TotkRide {
         com.botwclimb.client.ClientCompat.syncOuterLayers(m);
     }
 
+    /** For the rider's cape (TotkCloth): ticks on the ride's own clock. */
+    static float clothClock() {
+        return clk();
+    }
+
+    /** For the rider's cape: whether this is the player's own rider in the world while the void covers it (the one drawn in the void has the cape then). */
+    static boolean behindVoid(Entity p) {
+        return voidOn && !drawingHud && p == Minecraft.getInstance().player;
+    }
+
+    /** For the rider's cape: how far the rider drawn in the void has turned about their own axis (radians). */
+    static float voidTurn() {
+        return kind == 1 ? (clk() - voidClk) * HOME_TURN : 0f;
+    }
+
+    /** For the rider's cape: how hard the ride shakes the rider now (0..1): the rumble at the top of the float, and the burst as they land, each dying away. */
+    static float clothShake(Entity p, float partial) {
+        MudHandClient.State s = MudHandClient.get(p.getId());
+        if (s == null) return 0f;
+        float tp = p.level().getGameTime() + partial - s.phaseSince(), since = -1f, most = 0.7f;
+        if (s.phase() == 5) since = tp - (s.kind() == 0 ? LANDS : SPIN_STOP);
+        else if (s.phase() == 2 && s.kind() == 0) {
+            since = p == Minecraft.getInstance().player ? clk() - shakeClk : tp - SWIM_AT;
+            most = 1f;
+        }
+        return since < 0f || since > 60f ? 0f : most * smooth(since / 1.5f) * (float) Math.exp(-since / 9f);
+    }
+
     /** Puts a pose on the model: arms, legs (null leaves them alone), the body's pitch, and how far the right knee points out. */
     private static void apply(net.minecraft.client.model.PlayerModel m, float[] a, float[] l, float bodyX, float kneeOut) {
         setArms(m, a);

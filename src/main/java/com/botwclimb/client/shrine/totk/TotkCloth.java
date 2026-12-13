@@ -1,0 +1,328 @@
+package com.botwclimb.client.shrine.totk;
+
+/**
+ * A rider's cape as cloth that follows the body. Vanilla's cape is one stiff board swung by how far the player has moved, and in the void they do not move at all.
+ * Here its middle line is a rope (Verlet integration with distance constraints) hung from the neck of the model as it is posed: the body moves the
+ * neck, and the rest follows down its length, a little later the further down. Only the rider's own motion moves it: their rising and falling (with the
+ * air that comes of it), their turning, the sway and lean of the torso, the legs behind it. The sheet is then laid out along the line, its rows
+ * level with the shoulders, so it bends and swings as one piece and never crumples. In the model's own space, in pixels (y down, z out of the back), in
+ * small equal steps of time whatever the frame rate. It starts from where vanilla's cape hangs when the ride begins and goes back to it as the ride ends.
+ */
+public final class TotkCloth {
+    private TotkCloth() {}
+
+    //? if <1.21.2 {
+    /** Points across and down the cape (10 x 16 pixels), and simulation steps per tick. */
+    private static final int NX = 9, NY = 17, N = NX * NY, STEPS = 6, ROUNDS = 12;
+    private static final float H = 1f / STEPS, DX = 10f / (NX - 1), DY = 16f / (NY - 1);
+    /** The cloth's weight (pixels a tick a tick) and how quickly it takes on the air's speed (share a tick): together, how it swings and how soon it settles. */
+    private static final float WEIGHT = 0.85f, AIR = 0.2f;
+    /** The fastest rise or fall the cloth feels (pixels a tick): the ride stops a fast float dead, which would throw it over their head. */
+    private static final float FASTEST = 4.2f;
+    /** How much of the rider's turning leaves the cape behind: all of it would hold it straight out like a disc. */
+    private static final float TURN = 0.45f;
+
+    private static final class Cloth {
+        final float[] now = new float[NY * 3], before = new float[NY * 3], shown = new float[N * 3], normals = new float[N * 3]; // now, before: the middle line
+        long ride;
+        float clock, left, turn, height, speed, wave; // speed: how fast the rider rises (pixels a tick); wave: how far the ripple has run down the cape
+        boolean hud;
+    }
+
+    private static final java.util.Map<Integer, Cloth> CLOTHS = new java.util.HashMap<>();
+
+    /** Once per client tick: forgets the capes of riders whose ride is over. */
+    static void tick() {
+        if (!CLOTHS.isEmpty()) CLOTHS.keySet().removeIf(id -> com.botwclimb.client.shrine.MudHandClient.get(id) == null);
+    }
+
+    /** Something the cape rests on: a box of the body, turned as the model is posed. Points inside are pushed out of its back. */
+    private record Solid(org.joml.Matrix4f to, org.joml.Matrix4f from, float halfX, float y0, float y1, float back, float front) {
+        static Solid of(org.joml.Matrix4f at, float halfX, float y0, float y1, float back, float front) {
+            return new Solid(at, new org.joml.Matrix4f(at).invert(), halfX, y0, y1, back + 0.7f, front);
+        }
+    }
+
+    private static org.joml.Matrix4f at(org.joml.Matrix4f parent, net.minecraft.client.model.geom.ModelPart p) {
+        return new org.joml.Matrix4f(parent).translate(p.x, p.y, p.z).rotateZYX(p.zRot, p.yRot, p.xRot);
+    }
+
+    private static Solid[] solids(net.minecraft.client.model.PlayerModel<?> m, org.joml.Matrix4f torso) {
+        org.joml.Matrix4f none = new org.joml.Matrix4f();
+        java.util.List<Solid> out = new java.util.ArrayList<>();
+        out.add(Solid.of(at(none, m.head), 5f, -8f, -2f, 4f, -4f));
+        for (var leg : new net.minecraft.client.model.geom.ModelPart[] {m.rightLeg, m.leftLeg}) {
+            org.joml.Matrix4f hip = at(none, leg);
+            var knee = com.botwclimb.client.PlayerJoints.joint(leg);
+            out.add(Solid.of(hip, 6f, 0f, knee == null ? 12f : 6f, 2f, -2.5f));
+            if (knee != null) out.add(Solid.of(at(hip, knee), 6f, 0f, 6f, 2f - knee.z, -2.5f - knee.z));
+        }
+        out.add(Solid.of(torso, 99f, -0.5f, 12f, 2f, -99f)); // last, so that nothing is ever left in the back
+        return out.toArray(new Solid[0]);
+    }
+
+    /**
+     * Draws a rider's cape in place of vanilla's and says so; false if they are not riding.
+     *
+     * @param body the model's pose where the cape hangs from, before vanilla swings it; {@code swung} after
+     */
+    public static boolean draw(net.minecraft.client.model.PlayerModel<?> m, net.minecraft.client.player.AbstractClientPlayer p, float partial, org.joml.Matrix4f body, org.joml.Matrix3f normal,
+                               org.joml.Matrix4f swung, com.mojang.blaze3d.vertex.VertexConsumer vc, int light, int overlay) {
+        var s = com.botwclimb.client.shrine.MudHandClient.get(p.getId());
+        if (s == null || s.phase() < 1) return false;
+        boolean armor = !p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty();
+        // where vanilla has its cape, in the model's space
+        org.joml.Matrix4f rigid = new org.joml.Matrix4f(body).invert().mul(swung);
+        float[] stiff = new float[N * 3];
+        org.joml.Vector3f v = new org.joml.Vector3f();
+        for (int j = 0; j < NY; j++) for (int i = 0; i < NX; i++) {
+            v.set(5f - i * DX, j * DY + (armor ? -0.85f : 0f), armor ? -1.6f : -0.5f).div(16f);
+            rigid.transformPosition(v);
+            int q = (j * NX + i) * 3;
+            stiff[q] = v.x * 16f;
+            stiff[q + 1] = v.y * 16f;
+            stiff[q + 2] = v.z * 16f;
+        }
+        org.joml.Matrix4f torso = at(new org.joml.Matrix4f(), m.body);
+        float[] held = new float[NX * 3]; // the top edge, on the shoulders
+        for (int i = 0; i < NX; i++) {
+            v.set(-5f + i * DX, armor ? -0.85f : 0f, armor ? 3.6f : 2.7f);
+            torso.transformPosition(v);
+            held[i * 3] = v.x;
+            held[i * 3 + 1] = v.y;
+            held[i * 3 + 2] = v.z;
+        }
+
+        boolean hud = TotkRide.drawingHud();
+        float clock = TotkRide.clothClock(), now = p.level().getGameTime() + partial, tp = now - s.phaseSince();
+        // how the rider has turned and risen, which the cloth is left behind by
+        float turn = hud ? TotkRide.voidTurn() : (TotkRide.spin(p.getId(), partial) - net.minecraft.util.Mth.rotLerp(partial, p.yBodyRotO, p.yBodyRot)) * net.minecraft.util.Mth.DEG_TO_RAD;
+        float height = hud ? 0f : (float) (net.minecraft.util.Mth.lerp(partial, p.yo, p.getY()) - s.startY()) - TotkRide.sunk(p, partial);
+        Cloth c = CLOTHS.get(p.getId());
+        if (c == null || c.ride != s.since()) {
+            CLOTHS.put(p.getId(), c = new Cloth());
+            c.ride = s.since();
+            for (int j = 0; j < NY; j++) for (int k = 0; k < 3; k++) c.now[j * 3 + k] = c.before[j * 3 + k] = stiff[(j * NX + NX / 2) * 3 + k];
+            c.clock = clock;
+            c.turn = turn;
+            c.height = height;
+            c.hud = hud;
+        }
+        if (!TotkRide.behindVoid(p) && clock > c.clock) {
+            float time = Math.min(clock - c.clock, 3f);
+            float turned = c.hud == hud ? net.minecraft.util.Mth.clamp((float) Math.IEEEremainder(turn - c.turn, 2 * Math.PI), -1.2f * time - 0.05f, 1.2f * time + 0.05f) : 0f;
+            float rise = c.hud == hud ? (height - c.height) * 17f / time : 0f;
+            if (Math.abs(rise) > 60f) rise = 0f; // moved there, not risen
+            rise = hud ? (s.kind() == 0 ? FASTEST : -0.8f * FASTEST) : FASTEST * (float) Math.tanh(rise / FASTEST); // in the void they rush up or down all the while, though drawn in one place
+            if (c.hud != hud) c.speed = rise; // a cut, not a jolt
+            if (c.hud && !hud && s.kind() == 0) { // out of the void straight into the crouch: laid on the back as it now leans, or the sudden lean would fling it up
+                for (int j = 0; j < NY; j++) {
+                    v.set(0f, j * DY, 3f + 0.06f * j * DY);
+                    torso.transformPosition(v);
+                    c.now[j * 3] = c.before[j * 3] = v.x;
+                    c.now[j * 3 + 1] = c.before[j * 3 + 1] = v.y;
+                    c.now[j * 3 + 2] = c.before[j * 3 + 2] = v.z;
+                }
+            }
+            float was = c.height;
+            c.clock = clock;
+            c.turn = turn;
+            c.height = height;
+            c.hud = hud;
+            c.left += time;
+            int n = (int) (c.left / H);
+            c.left -= n * H;
+            if (n > 0) {
+                Solid[] solids = solids(m, torso);
+                float[] neck = {(held[0] + held[NX * 3 - 3]) / 2, (held[1] + held[NX * 3 - 2]) / 2, (held[2] + held[NX * 3 - 1]) / 2}, from = {c.now[0], c.now[1], c.now[2]};
+                for (int k = 1; k <= n; k++) {
+                    for (int q = 0; q < 3; q++) c.now[q] = net.minecraft.util.Mth.lerp((float) k / n, from[q], neck[q]);
+                    step(c, solids, turned / n * TURN, rise);
+                }
+            } else { // too short a frame for a step: keep what it moved for the next one
+                c.turn -= turned;
+                c.height = was;
+            }
+        }
+
+        // between the last two steps, and from and back to vanilla's cape at the ends of the ride
+        float end = s.phase() == 5 && !hud ? tp - ((s.kind() == 1 ? com.botwclimb.common.shrine.TerminalRide.LANDED_HOME : com.botwclimb.common.shrine.TerminalRide.ARRIVE) - 14f) : 0f;
+        float w = smooth((now - s.since()) / 8f) * (1f - smooth(end / 12f)), f = net.minecraft.util.Mth.clamp(c.left / H, 0f, 1f);
+        sheet(c, held, f, TotkRide.clothShake(p, partial), clock);
+        for (int q = 0; q < N * 3; q++) c.shown[q] = net.minecraft.util.Mth.lerp(w, stiff[q], c.shown[q]);
+        mesh(c, body, normal, vc, light, overlay);
+        return true;
+    }
+
+    /** Lays the sheet out along the middle line: every row level with the shoulders, turning only as far as the line bends under it. */
+    private static void sheet(Cloth c, float[] held, float f, float shaken, float clock) {
+        float[] l = new float[NY * 3];
+        for (int q = 0; q < l.length; q++) l[q] = net.minecraft.util.Mth.lerp(f, c.before[q], c.now[q]);
+        for (int k = 0; k < 3; k++) l[k] = (held[k] + held[(NX - 1) * 3 + k]) / 2;
+        org.joml.Vector3f top = new org.joml.Vector3f(held[(NX - 1) * 3] - held[0], held[(NX - 1) * 3 + 1] - held[1], held[(NX - 1) * 3 + 2] - held[2]).normalize();
+        org.joml.Vector3f along = new org.joml.Vector3f(), across = new org.joml.Vector3f(), out = new org.joml.Vector3f();
+        float fast = Math.abs(c.speed) / FASTEST, full = Math.max(-c.speed, 0f) / FASTEST; // full: falling, it fills with air
+        for (int j = 0; j < NY; j++) {
+            int u = Math.max(j - 1, 0) * 3, d = Math.min(j + 1, NY - 1) * 3;
+            along.set(l[d] - l[u], l[d + 1] - l[u + 1], l[d + 2] - l[u + 2]).normalize();
+            float down = j / (NY - 1f), dot = top.dot(along) * 0.6f * Math.min(down * 3f, 1f);
+            across.set(top).sub(along.x * dot, along.y * dot, along.z * dot).normalize();
+            across.cross(along, out).normalize();
+            // one ripple after another runs down to the hem, as strong as the air along it; and the rumble's quick tremble. Outwards only: the body is behind it
+            float ripple = 1.1f * fast * down * (1f + (float) Math.sin(6.5f * down - c.wave)) + 2f * shaken * down * (1f + (float) Math.sin(8f * down - 2.2f * clock));
+            for (int i = 0; i < NX; i++) {
+                float x = (i - (NX - 1) / 2f) * DX, r = x / 5f, o = ripple + (0.9f * full * (float) Math.sin(Math.PI * down) + 0.3f * down) * (1f - r * r);
+                int q = (j * NX + i) * 3;
+                c.shown[q] = l[j * 3] + across.x * x + out.x * o;
+                c.shown[q + 1] = l[j * 3 + 1] + across.y * x + out.y * o;
+                c.shown[q + 2] = l[j * 3 + 2] + across.z * x + out.z * o;
+            }
+        }
+    }
+
+    private static float smooth(float x) {
+        x = net.minecraft.util.Mth.clamp(x, 0f, 1f);
+        return x * x * (3f - 2f * x);
+    }
+
+    /** One step of time, the neck already moved. {@code turned}: how far the rider turned in it (radians); {@code rise}: how fast they rise (pixels a tick). */
+    private static void step(Cloth c, Solid[] solids, float turned, float rise) {
+        float[] a = c.now, b = c.before;
+        float was = c.speed;
+        c.speed += (rise - c.speed) * (1f - (float) Math.exp(-1.5f * H));
+        c.wave += (0.35f + 0.75f * Math.abs(c.speed) / FASTEST) * H;
+        // seen from the rider: what they speed up by the cloth lags by, and the air comes past as fast as they go; falling, it also gets in between the cape and the back
+        float lag = c.speed - was, airY = c.speed, airZ = 0.7f * Math.max(-c.speed, 0f), take = 1f - (float) Math.exp(-AIR * H);
+        float cos = (float) Math.cos(turned), sin = (float) Math.sin(turned);
+        for (int q = 3; q < a.length; q += 3) {
+            for (float[] e : new float[][] {a, b}) { // the rider turned: the cloth, and the way it was going, stays where it was in the world
+                float x = e[q], z = e[q + 2];
+                e[q] = x * cos + z * sin;
+                e[q + 2] = z * cos - x * sin;
+            }
+            float vx = (a[q] - b[q]) / H, vy = (a[q + 1] - b[q + 1]) / H, vz = (a[q + 2] - b[q + 2]) / H;
+            vx -= vx * take;
+            vy += (airY - vy) * take + WEIGHT * H + lag;
+            vz += (airZ - vz) * take + Math.max(-lag - 0.16f, 0f) * 1.1f * q / a.length; // stopped dead, the cloth runs on up and, with the back in its way, out: the hem the most
+            b[q] = a[q];
+            b[q + 1] = a[q + 1];
+            b[q + 2] = a[q + 2];
+            a[q] += vx * H;
+            a[q + 1] += vy * H;
+            a[q + 2] += vz * H;
+        }
+        for (int r = 0; r < ROUNDS; r++) {
+            for (int j = 1; j < NY; j++) tie(a, j - 1, j, DY, 1f);
+            for (int j = 4; j < NY; j++) tie(a, j - 4, j, 4 * DY, 0.06f); // cloth this thick bends in curves, not creases
+        }
+        for (int j = 1; j < NY; j++) {
+            int q = j * 3;
+            float most = j * DY, side = 0.7f * most, high = a[1] - 0.25f * most;
+            float x = net.minecraft.util.Mth.clamp(a[q] - a[0], -side, side) + a[0]; // hung from both shoulders, it cannot go further round than this, nor over them
+            b[q] += (x - a[q]) * 0.9f;
+            a[q] = x;
+            if (a[q + 1] < high) {
+                b[q + 1] += (high - a[q + 1]) * 0.9f;
+                a[q + 1] = high;
+            }
+        }
+        for (Solid o : solids) for (int q = 3; q < a.length; q += 3) {
+            POINT.set(a[q], a[q + 1], a[q + 2]);
+            o.from.transformPosition(POINT);
+            if (Math.abs(POINT.x) > o.halfX || POINT.y < o.y0 || POINT.y > o.y1 || POINT.z >= o.back || POINT.z < o.front) continue;
+            POINT.z = o.back;
+            o.to.transformPosition(POINT);
+            b[q] += (POINT.x - a[q]) * 0.85f; // it comes to rest on the body instead of bouncing off
+            b[q + 1] += (POINT.y - a[q + 1]) * 0.85f;
+            b[q + 2] += (POINT.z - a[q + 2]) * 0.85f;
+            a[q] = POINT.x;
+            a[q + 1] = POINT.y;
+            a[q + 2] = POINT.z;
+        }
+    }
+
+    /** Pulls two points of the middle line towards their distance in the cloth. The neck never gives. */
+    private static void tie(float[] a, int from, int to, float length, float stiff) {
+        int p = from * 3, q = to * 3;
+        float dx = a[q] - a[p], dy = a[q + 1] - a[p + 1], dz = a[q + 2] - a[p + 2], d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d < 1e-4f) return;
+        float k = (d - length) / d * stiff * (from == 0 ? 1f : 0.5f);
+        if (from != 0) {
+            a[p] += dx * k;
+            a[p + 1] += dy * k;
+            a[p + 2] += dz * k;
+        }
+        a[q] -= dx * k;
+        a[q + 1] -= dy * k;
+        a[q + 2] -= dz * k;
+    }
+
+    private static final org.joml.Vector3f POINT = new org.joml.Vector3f();
+    private static final float[] NORMAL = new float[3];
+
+    /** The way the outside of the cloth faces at a point. */
+    private static void normal(float[] a, int i, int j, float[] out) {
+        int l = (j * NX + Math.max(i - 1, 0)) * 3, r = (j * NX + Math.min(i + 1, NX - 1)) * 3, u = (Math.max(j - 1, 0) * NX + i) * 3, d = (Math.min(j + 1, NY - 1) * NX + i) * 3;
+        float ax = a[r] - a[l], ay = a[r + 1] - a[l + 1], az = a[r + 2] - a[l + 2], bx = a[d] - a[u], by = a[d + 1] - a[u + 1], bz = a[d + 2] - a[u + 2];
+        float x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, n = (float) Math.sqrt(x * x + y * y + z * z);
+        if (n < 1e-5f) n = 1f;
+        out[0] = x / n;
+        out[1] = y / n;
+        out[2] = z / n;
+    }
+
+    /** The sheet, a pixel thick like vanilla's cape and with its texture: the outside, the inside and the four edges. */
+    private static void mesh(Cloth c, org.joml.Matrix4f pose, org.joml.Matrix3f normal, com.mojang.blaze3d.vertex.VertexConsumer vc, int light, int overlay) {
+        for (int j = 0; j < NY; j++) for (int i = 0; i < NX; i++) {
+            normal(c.shown, i, j, NORMAL);
+            System.arraycopy(NORMAL, 0, c.normals, (j * NX + i) * 3, 3);
+        }
+        Pen pen = new Pen(c, pose, normal, vc, light, overlay);
+        for (int j = 0; j < NY - 1; j++) {
+            float v0 = 1f + 16f * j / (NY - 1), v1 = 1f + 16f * (j + 1) / (NY - 1);
+            for (int i = 0; i < NX - 1; i++) {
+                float u0 = 11f - 10f * i / (NX - 1), u1 = 11f - 10f * (i + 1) / (NX - 1);
+                pen.at(i, j, 1, u0, v0);
+                pen.at(i + 1, j, 1, u1, v0);
+                pen.at(i + 1, j + 1, 1, u1, v1);
+                pen.at(i, j + 1, 1, u0, v1);
+                u0 = 23f - u0;
+                u1 = 23f - u1;
+                pen.at(i, j, -1, u0, v0);
+                pen.at(i, j + 1, -1, u0, v1);
+                pen.at(i + 1, j + 1, -1, u1, v1);
+                pen.at(i + 1, j, -1, u1, v0);
+            }
+            pen.edge(0, j, 0, j + 1, 11f, v0, 12f, v1, false);
+            pen.edge(NX - 1, j, NX - 1, j + 1, 1f, v0, 0f, v1, false);
+        }
+        for (int i = 0; i < NX - 1; i++) {
+            float x0 = 10f * i / (NX - 1), x1 = 10f * (i + 1) / (NX - 1);
+            pen.edge(i, 0, i + 1, 0, 11f - x0, 1f, 11f - x1, 0f, true);
+            pen.edge(i, NY - 1, i + 1, NY - 1, 21f - x0, 1f, 21f - x1, 0f, true);
+        }
+    }
+
+    private record Pen(Cloth c, org.joml.Matrix4f pose, org.joml.Matrix3f normal, com.mojang.blaze3d.vertex.VertexConsumer vc, int light, int overlay) {
+        void at(int i, int j, int side, float u, float v) {
+            int q = (j * NX + i) * 3;
+            float nx = c.normals[q], ny = c.normals[q + 1], nz = c.normals[q + 2];
+            POINT.set(c.shown[q] + nx * 0.5f * side, c.shown[q + 1] + ny * 0.5f * side, c.shown[q + 2] + nz * 0.5f * side).div(16f);
+            pose.transformPosition(POINT);
+            float x = POINT.x, y = POINT.y, z = POINT.z;
+            normal.transform(POINT.set(nx * side, ny * side, nz * side)).normalize();
+            vc.addVertex(x, y, z, -1, u / 64f, v / 32f, overlay, light, POINT.x, POINT.y, POINT.z);
+        }
+
+        /** A strip across the cloth's thickness between two neighbouring points, seen from both sides. {@code along}: the texture runs along it in u, not v. */
+        void edge(int i0, int j0, int i1, int j1, float u0, float v0, float u1, float v1, boolean along) {
+            for (int s = 1; s >= -1; s -= 2) {
+                at(i0, j0, s, u0, v0);
+                at(i0, j0, -s, along ? u0 : u1, along ? v1 : v0);
+                at(i1, j1, -s, u1, v1);
+                at(i1, j1, s, along ? u1 : u0, along ? v0 : v1);
+            }
+        }
+    }
+    //?}
+}
