@@ -30,6 +30,7 @@ public final class TotkCloth {
         long ride;
         float clock, left, turn, height, speed, last, still; // speed: how fast the rider rises (pixels a tick); last: how far they turned in the last step; still: ticks since the rider last moved; crouched: in the marker before a Return, the cape lying on their back
         boolean hud, crouched;
+        float[] swim = new float[3]; // TotkRide.clothSwim
     }
 
     private static final java.util.Map<Integer, Cloth> CLOTHS = new java.util.HashMap<>();
@@ -116,7 +117,7 @@ public final class TotkCloth {
             float turned = c.hud == hud ? net.minecraft.util.Mth.clamp((float) Math.IEEEremainder(turn - c.turn, 2 * Math.PI), -1.2f * time - 0.05f, 1.2f * time + 0.05f) : 0f;
             float rise = c.hud == hud ? (height - c.height) * 17f / time : 0f;
             if (Math.abs(rise) > 60f) rise = 0f; // moved there, not risen
-            rise = hud ? (s.kind() == 0 ? FASTEST : -0.8f * FASTEST) : FASTEST * (float) Math.tanh(rise / FASTEST); // in the void they rush up or down all the while, though drawn in one place
+            rise = hud ? (s.kind() == 0 ? 0f : -0.8f * FASTEST) : FASTEST * (float) Math.tanh(rise / FASTEST); // in the void they fall all the while, though drawn in one place; going up they swim (see step)
             if (c.hud != hud) c.speed = rise; // a cut, not a jolt
             boolean laid = c.hud && !hud && s.kind() == 0;
             if (laid) { // out of the void straight into the crouch: laid on the back as it now leans, or the sudden lean would fling it up
@@ -132,6 +133,7 @@ public final class TotkCloth {
             c.turn = turn;
             c.height = height;
             c.hud = hud;
+            c.swim = TotkRide.clothSwim(p, partial, hud);
             c.crouched = s.kind() == 1 && s.phase() == 1;
             c.left += time;
             int n = (int) (c.left / H);
@@ -146,7 +148,7 @@ public final class TotkCloth {
                     for (int k = 0; k < 40 * STEPS; k++) step(c, solids, 0f, 0f);
                 }
                 float moved = Math.abs(neck[0] - from[0]) + Math.abs(neck[1] - from[1]) + Math.abs(neck[2] - from[2]);
-                c.still = laid || moved < 0.03f * time && Math.abs(rise) < 0.05f && Math.abs(turned) < 0.005f * time ? c.still + time : 0f;
+                c.still = laid || c.swim[0] == 0f && moved < 0.03f * time && Math.abs(rise) < 0.05f && Math.abs(turned) < 0.005f * time ? c.still + time : 0f;
                 for (int k = 1; k <= n; k++) {
                     for (int q = 0; q < 3; q++) c.now[q] = net.minecraft.util.Mth.lerp((float) k / n, from[q], neck[q]);
                     step(c, solids, turned / time * H * TURN, rise); // at the speed they turn now, not all that this frame turned: frames and steps do not line up, and it would come in lumps
@@ -206,6 +208,11 @@ public final class TotkCloth {
         // seen from the rider: what they speed up by the cloth lags by, and the air comes past as fast as they go; falling, it also gets in between the cape and the back
         c.last = turned;
         float lag = c.speed - was, airY = c.speed, airZ = 1.2f * Math.max(-c.speed, 0f), take = 1f - (float) Math.exp(-(AIR + (c.crouched ? 1.6f * smooth(c.still / 2f) : 0.4f * smooth((c.still - 1f) / 5f))) * H); // on a rider who stands still it soon comes to rest
+        // swimming, they are as if under water: it weighs little and drifts off the back, all of it; each stroke sweeps it in and down, each glide lets it
+        // swing out again, and it sways to the side the body rolls away from
+        float k = c.swim[0], surge = c.swim[1], airX = 0.7f * k * c.swim[2], weight = net.minecraft.util.Mth.lerp(k, WEIGHT, 0.28f);
+        airY = net.minecraft.util.Mth.lerp(k, airY, 1.6f + 0.5f * surge);
+        airZ = net.minecraft.util.Mth.lerp(k, airZ, 1.3f - 0.6f * surge);
         float[] rest = c.still > (c.crouched ? 2f : 4f) ? a.clone() : null;
         float cos = (float) Math.cos(turned), sin = (float) Math.sin(turned);
         for (int q = 3; q < a.length; q += 3) {
@@ -215,8 +222,8 @@ public final class TotkCloth {
                 e[q + 2] = z * cos - x * sin;
             }
             float vx = (a[q] - b[q]) / H, vy = (a[q + 1] - b[q + 1]) / H, vz = (a[q + 2] - b[q + 2]) / H;
-            vx -= vx * take;
-            vy += (airY - vy) * take + WEIGHT * H + lag;
+            vx += (airX - vx) * take;
+            vy += (airY - vy) * take + weight * H + lag;
             vz += (airZ - vz) * take + Math.max(-lag, 0f) * 0.9f * q / a.length; // slowing down at the top of a jump, or stopped dead, the cloth runs on up and, with the back in its way, out: the hem the most
             b[q] = a[q];
             b[q + 1] = a[q + 1];
@@ -244,7 +251,7 @@ public final class TotkCloth {
             POINT.set(a[q], a[q + 1], a[q + 2]);
             o.from.transformPosition(POINT);
             if (Math.abs(POINT.x) > o.halfX || POINT.y < o.y0 || POINT.y > o.y1 || POINT.z >= o.back || POINT.z < o.front) continue;
-            POINT.z += (o.back - POINT.z) * o.firm;
+            POINT.z += (o.back - POINT.z) * (o.firm < 1f ? o.firm * (1f - 0.85f * k) : 1f); // swimming, the kicks hardly touch it
             o.to.transformPosition(POINT);
             b[q] += (POINT.x - a[q]) * 0.85f; // it comes to rest on the body instead of bouncing off
             b[q + 1] += (POINT.y - a[q + 1]) * 0.85f;

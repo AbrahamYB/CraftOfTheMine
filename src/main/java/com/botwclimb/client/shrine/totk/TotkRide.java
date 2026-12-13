@@ -267,6 +267,19 @@ public final class TotkRide {
         return kind == 1 ? (clk() - voidClk) * HOME_TURN : 0f;
     }
 
+    /**
+     * For the rider's cape, the swim into and through the void on the way up, in step with {@link #pose}: how far they are in it (0..1), how hard they
+     * surge ahead now (-1 gliding .. 1 the thick of a stroke: drawn up they drift, the push drives them on, then each kick in turn) and which
+     * way the body rolls (-1..1).
+     */
+    static float[] clothSwim(Entity p, float partial, boolean hud) {
+        MudHandClient.State s = MudHandClient.get(p.getId());
+        if (s == null || s.kind() != 0 || !hud && s.phase() != 2) return new float[3];
+        float cutIn = hud ? clk() - voidClk : p.level().getGameTime() + partial - s.phaseSince() - CUT_UP, kicks = smooth((cutIn - 7f) / 6f), ph = cutIn * (float) (2 * Math.PI) / 20f;
+        float push = Mth.lerp(smooth((cutIn + 5f) / 8f), -1f, 1f);
+        return new float[] {smooth((cutIn + 22f) / 12f), Mth.lerp(kicks, push, (float) Math.cos(ph - 2.2f)), kicks * (float) Math.sin(ph)};
+    }
+
     /** Puts a pose on the model: arms, legs (null leaves them alone), the body's pitch, and how far the right knee points out. */
     private static void apply(net.minecraft.client.model.PlayerModel m, float[] a, float[] l, float bodyX, float kneeOut) {
         setArms(m, a);
