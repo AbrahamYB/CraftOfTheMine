@@ -1,4 +1,4 @@
-package com.botwclimb.client.shrine.totk;
+package com.botwclimb.client.ascend;
 
 import com.botwclimb.BotwClimb;
 import com.mojang.math.Axis;
@@ -23,12 +23,12 @@ public final class TotkSpin {
         if (TotkRide.drawingHud()) return; // the void's own rider is turned by the void, smoothly
         var rider = com.botwclimb.client.RenderData.player(event);
         if (rider == null) return;
-        if (com.botwclimb.client.shrine.MudHandClient.get(rider.getId()) != null) // all ride long the head follows the view and the body comes round after it (see body)
+        if (com.botwclimb.client.ascend.RideClient.get(rider.getId()) != null) // all ride long the head follows the view and the body comes round after it (see body)
             com.botwclimb.client.RenderData.setBodyYaw(event, rider, body(rider, event.getPartialTick()));
         float angle = TotkRide.spin(rider.getId(), event.getPartialTick()), sunk = TotkRide.sunk(rider, event.getPartialTick());
         if (angle == 0f && sunk == 0f) return;
         event.getPoseStack().pushPose();
-        event.getPoseStack().translate(0f, -sunk, 0f); // a Return rider stands waist deep in the marker before the pull
+        event.getPoseStack().translate(0f, -sunk, 0f); // a Descend's rider stands waist deep in the marker before the pull
         event.getPoseStack().mulPose(Axis.YP.rotationDegrees(angle));
         TURNED.add(rider.getId());
     }
@@ -41,8 +41,8 @@ public final class TotkSpin {
     public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         var mc = net.minecraft.client.Minecraft.getInstance();
         if (mc.level == null) { BODY.clear(); return; }
-        BODY.keySet().removeIf(id -> com.botwclimb.client.shrine.MudHandClient.get(id) == null);
-        for (int id : com.botwclimb.client.shrine.MudHandClient.all().keySet()) {
+        BODY.keySet().removeIf(id -> com.botwclimb.client.ascend.RideClient.get(id) == null);
+        for (int id : com.botwclimb.client.ascend.RideClient.all().keySet()) {
             if (!(mc.level.getEntity(id) instanceof net.minecraft.world.entity.LivingEntity le)) continue;
             float view = le.getYHeadRot();
             float[] b = BODY.computeIfAbsent(id, k -> new float[] {view, view});

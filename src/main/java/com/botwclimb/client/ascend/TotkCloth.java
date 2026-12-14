@@ -1,4 +1,4 @@
-package com.botwclimb.client.shrine.totk;
+package com.botwclimb.client.ascend;
 
 /**
  * A rider's cape as cloth that follows the body. Vanilla's cape is one stiff board swung by how far the player has moved, and in the void they do not move at all.
@@ -37,7 +37,7 @@ public final class TotkCloth {
 
     /** Once per client tick: forgets the capes of riders whose ride is over. */
     static void tick() {
-        if (!CLOTHS.isEmpty()) CLOTHS.keySet().removeIf(id -> com.botwclimb.client.shrine.MudHandClient.get(id) == null);
+        if (!CLOTHS.isEmpty()) CLOTHS.keySet().removeIf(id -> com.botwclimb.client.ascend.RideClient.get(id) == null);
     }
 
     /** Something the cape rests on: a box of the body, turned as the model is posed. Points inside are pushed out of its back. */
@@ -72,7 +72,7 @@ public final class TotkCloth {
      */
     public static boolean draw(net.minecraft.client.model.PlayerModel<?> m, net.minecraft.client.player.AbstractClientPlayer p, float partial, org.joml.Matrix4f body, org.joml.Matrix3f normal,
                                org.joml.Matrix4f swung, com.mojang.blaze3d.vertex.VertexConsumer vc, int light, int overlay) {
-        var s = com.botwclimb.client.shrine.MudHandClient.get(p.getId());
+        var s = com.botwclimb.client.ascend.RideClient.get(p.getId());
         if (s == null || s.phase() < 1) return false;
         boolean armor = !p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty();
         // where vanilla has its cape, in the model's space
@@ -157,7 +157,7 @@ public final class TotkCloth {
         }
 
         // between the last two steps, and from and back to vanilla's cape at the ends of the ride
-        float end = s.phase() == 5 && !hud ? tp - ((s.kind() == 1 ? com.botwclimb.common.shrine.TerminalRide.LANDED_HOME : com.botwclimb.common.shrine.TerminalRide.ARRIVE) - 14f) : 0f;
+        float end = s.phase() == 5 && !hud ? tp - ((s.kind() == 1 ? com.botwclimb.common.ascend.AscendRide.LANDED_HOME : com.botwclimb.common.ascend.AscendRide.ARRIVE) - 14f) : 0f;
         float w = smooth((now - s.since()) / 8f) * (1f - smooth(end / 12f)), f = net.minecraft.util.Mth.clamp(c.left / H, 0f, 1f);
         sheet(c, held, f);
         for (int q = 0; q < N * 3; q++) c.shown[q] = net.minecraft.util.Mth.lerp(w, stiff[q], c.shown[q]);

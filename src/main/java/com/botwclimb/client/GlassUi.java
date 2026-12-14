@@ -3,8 +3,8 @@ package com.botwclimb.client;
 import net.minecraft.client.gui.GuiGraphics;
 
 /**
- * The look of the mod's panels (altar, terminal, the guide's table): smoked glass over the world instead of solid black, a thin
- * silver edge in the plot outline's silver with brighter corners, and translucent green buttons.
+ * The look of the mod's panels (altar, the guide's table): smoked glass over the world instead of solid black, a thin
+ * silver edge in silver with brighter corners, and translucent green buttons.
  */
 public final class GlassUi {
     private GlassUi() {}

@@ -1,11 +1,7 @@
 package com.botwclimb.dev;
 
 import com.botwclimb.BotwClimb;
-import com.botwclimb.client.shrine.MudHandClient;
-import com.botwclimb.common.shrine.PlotData;
-import com.botwclimb.common.shrine.PlotTravel;
-import com.botwclimb.common.shrine.PlotWorld;
-import com.botwclimb.network.TerminalActionPayload;
+import com.botwclimb.client.ascend.RideClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
@@ -18,12 +14,10 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
-import java.util.Set;
-
 /**
- * Dev only (run: gradlew runAutoClient, which sets -Dbotwclimb.autotest): joins the world in run-auto, builds a flat pad with a
- * terminal, rides to plot 1 and back, and saves a screenshot of chosen ticks of each ride to run-auto/screenshots, then quits. It
- * is how the ride's look is checked without anyone at the keyboard.
+ * Dev only (run: gradlew runAutoClient, which sets -Dbotwclimb.autotest): joins the world in run-auto, digs a
+ * cave, Ascends out of it and Descends back, and saves a screenshot of every third tick of each ride to run-auto/screenshots, then
+ * quits. It is how the rides' look is checked without anyone at the keyboard.
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class AutoShots {
@@ -36,15 +30,11 @@ public final class AutoShots {
     //?} else {
     /*private static final boolean PIPE = false; // a picture per tick
     *///?}
-    private static final boolean SCREENS = Boolean.getBoolean("botwclimb.screens"); // -Pscreens: the terminal screen as host, joiner and guest, with pretend friends, then quit
-    private static final boolean OUTLINE = Boolean.getBoolean("botwclimb.outline"); // -Poutline: straight to a plot corner (no rides) to film the outline, then quit
-    private static final boolean SHADOW = Boolean.getBoolean("botwclimb.shadow"); // -Pshadow: close-ups of the terminal's and altar's shadow on a red floor
-    private static final Set<Integer> SHOTS = java.util.stream.IntStream.rangeClosed(1, 140).filter(i -> i % 3 == 1).boxed().collect(java.util.stream.Collectors.toSet());
+    private static final boolean SCREENS = Boolean.getBoolean("botwclimb.screens"); // -Pscreens: the pause menu's button, the mod's menu, settings, altar screen and guide, then quit
+    private static final boolean SHADOW = Boolean.getBoolean("botwclimb.shadow"); // -Pshadow: close-ups of the altar's shadow on a red floor
 
-    private static int stage, wait, startTick;
+    private static int stage, wait;
     private static int guideScene, guideFrame;
-    private static long rideStart = -1;
-    private static String prefix = "up";
     private static boolean shotNow;
     private static String shotName;
 
@@ -54,8 +44,8 @@ public final class AutoShots {
     public static void tick(ClientTickEvent.Post event) {
         if (!ON) return;
         if (EVERY) {
-            com.botwclimb.client.shrine.totk.TotkRide.recordClock += 1f;
-            com.botwclimb.client.shrine.totk.TotkRide.recordPartial = 0f;
+            com.botwclimb.client.ascend.TotkRide.recordClock += 1f;
+            com.botwclimb.client.ascend.TotkRide.recordPartial = 0f;
         }
         Minecraft mc = Minecraft.getInstance();
         AutoConfirm.pump(mc);
@@ -67,7 +57,7 @@ public final class AutoShots {
         wait++;
         var server = mc.getSingleplayerServer();
         switch (stage) {
-            case 0 -> { // let the world settle, then lay the pad and press the button for plot 1
+            case 0 -> { // let the world settle, then set the scene
                 if (COLORS && wait == 5) colorSkin();
                 if (Boolean.getBoolean("botwclimb.cape") && wait == 5) cape(); // -Pcape: the rider wears one (1.21.1 only)
                 if (wait < 150) return;
@@ -81,62 +71,17 @@ public final class AutoShots {
                     wait = 0;
                     return;
                 }
-                if (OUTLINE) {
-                    com.botwclimb.client.ClientConfig.set(com.botwclimb.client.ClientConfig.plotOutlineValue(), true);
-                    server.execute(AutoShots::toOutline);
-                    stage = 30;
-                    wait = 0;
-                    return;
-                }
-                if (Boolean.getBoolean("botwclimb.ascend")) { // -Pascend: film an Ascend through a ceiling
-                    server.execute(AutoShots::prepareAscend);
-                    stage = 70;
-                    wait = 0;
-                    return;
-                }
                 if (SHADOW) {
                     server.execute(AutoShots::prepareShadow);
                     stage = 20;
                     wait = 0;
                     return;
                 }
-                server.execute(AutoShots::prepare);
-                stage = 1;
+                server.execute(AutoShots::prepareAscend);
+                stage = 70;
                 wait = 0;
             }
-            case 1 -> {
-                if (wait >= 10 && wait < 40) rec();
-                if (wait < 40) return;
-                server.execute(() -> ride(0));
-                stage = 2;
-                wait = 0;
-                rideStart = -1;
-                prefix = "up";
-            }
-            case 2, 4 -> record(mc);
-            case 3 -> { // arrived in the plot: wait for the set-down to finish, then press Return at the island terminal
-                if (wait == 20) server.execute(AutoShots::toEdge); // look at the plot's outline from near its corner
-                if (wait == 60) snap("plot_outline.png");
-                if (wait == 64) mc.setScreen(new com.botwclimb.client.shrine.TerminalScreen(
-                        new com.botwclimb.network.TerminalOpenPayload(PlotWorld.terminalPos(0), true, true, true, true, java.util.List.of(new com.botwclimb.network.TerminalOpenPayload.Host(java.util.UUID.randomUUID(), "Friend")))));
-                if (wait == 70) snap("plot_screen.png");
-                if (wait == 74) mc.setScreen(null);
-                if (wait == 76) server.execute(AutoShots::toTerminal);
-                if (wait == 78) mc.setScreen(new com.botwclimb.client.BotwConfigScreen(null));
-                if (wait == 84) snap("config_screen.png");
-                if (wait == 88) mc.setScreen(null);
-                if (wait == 89) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(PlotWorld.terminalPos(0)));
-                if (wait == 95) snap("altar_screen.png");
-                if (wait == 98) mc.setScreen(null);
-                if (wait >= 99) rec();
-                if (wait < 100) return;
-                server.execute(() -> ride(PlotTravel.RETURN));
-                stage = 4;
-                wait = 0;
-                rideStart = -1;
-                prefix = "down";
-            }
-            case 20 -> { // shadow close-ups: a view from above at the base's wall, a low one, the altar, then quit
+            case 20 -> { // shadow close-ups: a view from above at the base, a low one, then the altar as an item, then quit
                 if (wait == 30) server.execute(() -> look(1.6, 0.5, -90f, 45f));
                 if (wait == 45) snap("shadow_a.png");
                 if (wait == 50) server.execute(() -> look(0.3, 0.5, -90f, 28f));
@@ -145,8 +90,6 @@ public final class AutoShots {
                 if (wait == 85) snap("shadow_c.png");
                 if (wait == 90) server.execute(() -> look(-2.2, 2.2, 135f, 30f));
                 if (wait == 105) snap("shadow_d.png");
-                if (wait == 110) server.execute(() -> look(2.4, 4.5, -90f, 30f, 3));
-                if (wait == 125) snap("shadow_e.png");
                 if (wait == 130) server.execute(() -> look(3.2, 5.5, 90f, 30f, 3));
                 if (wait == 145) snap("shadow_f.png");
                 if (wait == 160) server.execute(AutoShots::altarItems); // the altar as an item: hotbar, hand, on the ground, at 0, 3 and 8 upgrades
@@ -161,23 +104,11 @@ public final class AutoShots {
                 }
             }
             case 40 -> { // one screen every 12 ticks: open, let it draw, snap
-                var pos = PlotWorld.terminalPos(0);
-                java.util.function.Function<String, com.botwclimb.network.TerminalOpenPayload.Host> h = n -> new com.botwclimb.network.TerminalOpenPayload.Host(java.util.UUID.nameUUIDFromBytes(n.getBytes()), n);
-                if (wait == 2) mc.setScreen(new com.botwclimb.client.shrine.TerminalScreen(new com.botwclimb.network.TerminalOpenPayload(pos, false, false, false, false, java.util.List.of()))); // alone: no plot yet, nobody open
-                if (wait == 10) snap("ui_1_alone.png");
-                if (wait == 14) mc.setScreen(new com.botwclimb.client.shrine.TerminalScreen(new com.botwclimb.network.TerminalOpenPayload(pos, true, true, true, true, java.util.List.of()))); // the host, on their plot with friends on
-                if (wait == 22) snap("ui_2_host.png");
-                if (wait == 26) mc.setScreen(new com.botwclimb.client.shrine.TerminalScreen(new com.botwclimb.network.TerminalOpenPayload(pos, true, false, false, false, java.util.List.of(h.apply("Alex"), h.apply("Steve"), h.apply("Sam"), h.apply("AVeryLongName_99"), h.apply("Noor"), h.apply("Kai"), h.apply("Zuri"))))); // a friend on the ground: seven open plots, so the box scrolls
-                if (wait == 34) snap("ui_3_join.png");
-                if (wait == 35 || wait == 36) mc.screen.mouseScrolled(mc.getWindow().getGuiScaledWidth() / 2 + 54, mc.getWindow().getGuiScaledHeight() / 2 + 8, 0, -1); // two notches down the friends box
-                if (wait == 42) snap("ui_3b_scrolled.png");
-                if (wait == 46) mc.setScreen(new com.botwclimb.client.shrine.TerminalScreen(new com.botwclimb.network.TerminalOpenPayload(pos, true, false, true, false, java.util.List.of(h.apply("Alex"))))); // a guest inside Alex's plot
-                if (wait == 54) snap("ui_4_guest.png");
                 if (wait == 58) mc.setScreen(new net.minecraft.client.gui.screens.PauseScreen(true)); // the pause menu with our button beside Report Bugs
                 if (wait == 66) snap("ui_5_pause.png");
                 if (wait == 68) mc.setScreen(new com.botwclimb.client.ModMenu.Menu(mc.screen));
                 if (wait == 76) snap("ui_6_menu.png");
-                if (wait == 78) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(PlotWorld.terminalPos(0)));
+                if (wait == 78) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition()));
                 if (wait == 86) snap("ui_7_altar.png");
                 if (wait == 90) { // the guide's altar scene: the items being thrown, then the notes after the table
                     com.botwclimb.client.guide.GuideScreen.clockOverride = 330f;
@@ -186,9 +117,8 @@ public final class AutoShots {
                 if (wait == 100) snap("ui_8_guide_throw.png");
                 if (wait == 102) com.botwclimb.client.guide.GuideScreen.clockOverride = 560f;
                 if (wait == 110) snap("ui_9_guide_notes.png");
-                if (wait == 114) mc.setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), 1, null)); // the terminal scene, with the player in it
-                if (wait == 115) com.botwclimb.client.guide.GuideScreen.clockOverride = 120f;
-                if (wait == 124) snap("ui_10_guide_terminal.png");
+                if (wait == 114) mc.setScreen(new com.botwclimb.client.BotwConfigScreen(null));
+                if (wait == 122) snap("ui_10_config.png");
                 if (wait == 128) mc.stop();
             }
             case 55 -> { // each scene from the start, its clock a third of a tick per frame, then a pause on its last frame
@@ -216,9 +146,11 @@ public final class AutoShots {
             }
             case 70 -> { // in a cave under real ground: Ascend to the surface, look round a moment, Descend back into the cave, then quit
                 if (wait >= 10) rec();
+                var ride = RideClient.get(mc.player.getId());
+                if (!EVERY && ride != null && (mc.level.getGameTime() - ride.since()) % 3 == 1) snap(String.format("%s_%03d.png", descended ? "down" : "up", mc.level.getGameTime() - ride.since()));
                 if (wait == 30) server.execute(() -> com.botwclimb.common.ascend.Ascend.request(player()));
-                if (wait == 34 && MudHandClient.get(mc.player.getId()) == null) BotwClimb.LOGGER.warn("AutoShots: the Ascend did not start");
-                if (wait > 40 && MudHandClient.get(mc.player.getId()) == null && ++ascendAfter == 20) {
+                if (wait == 34 && RideClient.get(mc.player.getId()) == null) BotwClimb.LOGGER.warn("AutoShots: the Ascend did not start");
+                if (wait > 40 && RideClient.get(mc.player.getId()) == null && ++ascendAfter == 20) {
                     if (descended) {
                         BotwClimb.LOGGER.info("AutoShots finished");
                         mc.stop();
@@ -229,42 +161,9 @@ public final class AutoShots {
                         server.execute(() -> com.botwclimb.common.ascend.Ascend.request(player())); // still standing where the Ascend came up: the same key takes them back down
                     }
                 }
-                if (descended && ascendAfter < 0 && wait > 40 && MudHandClient.get(mc.player.getId()) != null) ascendAfter = 0; // count again once the Descend has begun
-            }
-            case 30 -> { // the outline: hold the view while it is filmed, a still at the end, then quit
-                if (wait == 300) snap("plot_outline.png");
-                if (wait == 310) mc.stop();
-            }
-            case 5 -> {
-                if (wait < 36) rec();
-                if (wait < 40) return;
-                BotwClimb.LOGGER.info("AutoShots finished");
-                mc.stop();
-                stage = 6;
+                if (descended && ascendAfter < 0 && wait > 40 && RideClient.get(mc.player.getId()) != null) ascendAfter = 0; // count again once the Descend has begun
             }
             default -> { }
-        }
-    }
-
-    private static void record(Minecraft mc) {
-        if (Boolean.getBoolean("botwclimb.levelcam")) mc.player.setXRot(6f); // the third-person view follows the pitch: nearly level shows a pose as it reads from the side
-        MudHandClient.State s = MudHandClient.get(mc.player.getId());
-        if (s != null && rideStart < 0) rideStart = s.since();
-        if (rideStart < 0) return;
-        int elapsed = (int) (mc.level.getGameTime() - rideStart);
-        if (s == null && elapsed > 20) { // the ride is over
-            stage = stage == 2 ? 3 : 5;
-            wait = 0;
-            return;
-        }
-        if (EVERY) {
-            rec();
-            return;
-        }
-        if (SHOTS.contains(elapsed) && !shotNow && elapsed != startTick) {
-            startTick = elapsed;
-            shotNow = true;
-            shotName = prefix + "_" + String.format("%03d", elapsed) + ".png";
         }
     }
 
@@ -333,32 +232,6 @@ public final class AutoShots {
         return Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0);
     }
 
-    /** Into plot 0 (built if need be) just outside a corner, flying, looking along two sides of the outline. */
-    private static void toOutline() {
-        ServerPlayer p = player();
-        var level = p.level().getServer().getLevel(PlotWorld.DIM);
-        if (level == null) return;
-        if (!PlotWorld.isBuilt(level, 0)) PlotWorld.buildIsland(level, 0);
-        var t = PlotWorld.terminalPos(0);
-        p.getAbilities().mayfly = p.getAbilities().flying = true;
-        p.onUpdateAbilities();
-        com.botwclimb.common.Compat.teleport(p, level, t.getX() - 30.5, t.getY() + 2, t.getZ() - 29.5, -80f, 12f); // by a corner, looking down a whole side (64 blocks) to see the far marks
-    }
-
-    private static void toEdge() {
-        var t = PlotWorld.terminalPos(0);
-        player().setNoGravity(true);
-        player().getAbilities().mayfly = player().getAbilities().flying = true; // held up there for the shot (no gravity alone was undone by the client)
-        player().onUpdateAbilities();
-        com.botwclimb.common.Compat.teleport(player(), com.botwclimb.common.Compat.level(player()), t.getX() - 28.5, t.getY() + 5, t.getZ() - 36.5, -20f, 40f); // just outside a corner, looking along two sides of the outline
-    }
-
-    private static void toTerminal() {
-        var t = PlotWorld.terminalPos(0);
-        player().setNoGravity(false);
-        player().teleportTo(t.getX() - 2.5, t.getY(), t.getZ() + 0.5);
-    }
-
     //? if <1.21.2 {
     private static final float SIDE = Float.parseFloat(System.getProperty("botwclimb.side", "0")); // -Pside[=degrees]: the rider drawn turned, to see a ride from the side
 
@@ -389,32 +262,6 @@ public final class AutoShots {
         com.botwclimb.client.ClientCompat.screenshot(mc.gameDirectory, shotName);
     }
 
-    /** A flat stone pad with air above it and a terminal beside the player, wherever in the world they are. */
-    private static void prepare() {
-        ServerPlayer p = Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0);
-        if (com.botwclimb.common.Compat.level(p) != p.level().getServer().overworld()) com.botwclimb.common.Compat.teleport(p, p.level().getServer().overworld(), 0.5, 100, 0.5, 0f, 0f); // a world saved inside the plot starts from the overworld
-        ServerLevel level = com.botwclimb.common.Compat.level(p);
-        BlockPos base = p.blockPosition();
-        p.setGameMode(GameType.SURVIVAL);
-        p.getInventory().clearContent(); // the test world keeps its inventory between runs: nothing held in the rider's hand
-        if (EVERY) // a frame for every tick even on a slow machine: the game runs at a quarter speed while it is recorded (the video plays one frame per tick)
-            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "tick rate 5");
-        if (Boolean.getBoolean("botwclimb.armor")) { // -Parmor: leggings and boots, to see them bend with the knees
-            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_LEGGINGS));
-            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_BOOTS));
-        }
-        for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) {
-            level.setBlock(base.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState(), 2);
-            for (int y = 0; y <= 70; y++) level.setBlock(base.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
-        }
-        level.setBlock(base.offset(3, 0, 0), BotwClimb.TERMINAL_BLOCK.get().defaultBlockState(), 3);
-        level.setDayTime(6000);
-        if (Boolean.getBoolean("botwclimb.night")) // -Pnight: midnight, to hold the ride's glow against footage shot in dark rooms (a command: setDayTime is gone in 26.x)
-            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "time set midnight");
-        p.teleportTo(base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
-        p.setYRot(-90f);
-    }
-
     private static int ascendAfter;
 
     private static boolean descended;
@@ -426,8 +273,14 @@ public final class AutoShots {
         ServerLevel level = com.botwclimb.common.Compat.level(p);
         p.setGameMode(GameType.SURVIVAL);
         p.getInventory().clearContent();
+        if (Boolean.getBoolean("botwclimb.armor")) { // -Parmor: leggings and boots, to see them bend with the knees
+            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_LEGGINGS));
+            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_BOOTS));
+        }
         if (EVERY) level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "tick rate 5");
         level.setDayTime(6000);
+        if (Boolean.getBoolean("botwclimb.night")) // -Pnight: midnight, to hold the ride's glow against footage shot in dark rooms (a command: setDayTime is gone in 26.x)
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "time set midnight");
         BlockPos spot = null;
         for (int r = 0; r < 200 && spot == null; r += 8) for (int a = 0; a < 8 && spot == null; a++) { // the nearest dry, open ground
             int x = p.blockPosition().getX() + (int) (r * Math.cos(a * Math.PI / 4)), z = p.blockPosition().getZ() + (int) (r * Math.sin(a * Math.PI / 4));
@@ -442,12 +295,12 @@ public final class AutoShots {
             level.setBlock(spot.offset(x, floor - 1 - spot.getY(), z), Blocks.STONE.defaultBlockState(), 2);
             for (int y = 0; y < high; y++) level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.AIR.defaultBlockState(), 2);
         }
-        for (int y = Math.min(high - 1, 6); y < high; y += 7) for (int x = -3; x <= 3; x += 2) for (int z = -3; z <= 3; z += 2) // light all over, so the cave is as bright as the plot pad
+        for (int y = Math.min(high - 1, 6); y < high; y += 7) for (int x = -3; x <= 3; x += 2) for (int z = -3; z <= 3; z += 2) // light all over, so the cave is bright
             level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.LIGHT.defaultBlockState(), 2);
         com.botwclimb.common.Compat.teleport(p, level, spot.getX() + 0.5, floor, spot.getZ() + (high > 7 ? 3.69 : 0.5), -90f, 8f);
     }
 
-    /** A red concrete floor (so a shadow shows), a terminal three blocks east and an altar three blocks west of the pad's middle. */
+    /** A red concrete floor (so a shadow shows), an altar three blocks west of the pad's middle. */
     private static void prepareShadow() {
         ServerPlayer p = Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0);
         ServerLevel level = com.botwclimb.common.Compat.level(p);
@@ -457,11 +310,8 @@ public final class AutoShots {
             level.setBlock(base.offset(x, -1, z), floor().defaultBlockState(), 2);
             for (int y = 0; y <= 10; y++) level.setBlock(base.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
         }
-        level.setBlock(base.offset(3, 0, 0), BotwClimb.TERMINAL_BLOCK.get().defaultBlockState(), 3);
         level.setBlock(base.offset(-3, 0, 0), BotwClimb.ALTAR_BLOCK.get().defaultBlockState(), 3);
-        // a terminal on a one-block pillar, and an altar on a corner of a small plateau: no shadow should hang over the air beside them
-        for (int y = -1; y <= 2; y++) level.setBlock(base.offset(6, y, 4), floor().defaultBlockState(), 2);
-        level.setBlock(base.offset(6, 3, 4), BotwClimb.TERMINAL_BLOCK.get().defaultBlockState(), 3);
+        // and one on a corner of a small plateau: no shadow should hang over the air beside it
         for (int y = -1; y <= 1; y++) level.setBlock(base.offset(-1, y, 6), floor().defaultBlockState(), 2);
         for (int x = -2; x <= 0; x++) for (int z = 5; z <= 7; z++) level.setBlock(base.offset(x, 2, z), floor().defaultBlockState(), 2);
         level.setBlock(base.offset(0, 3, 5), BotwClimb.ALTAR_BLOCK.get().defaultBlockState(), 3);
@@ -499,17 +349,5 @@ public final class AutoShots {
         ServerPlayer p = player();
         p.setNoGravity(true);
         com.botwclimb.common.Compat.teleport(p, com.botwclimb.common.Compat.level(p), shadowBase.getX() + 0.5 + dx, shadowBase.getY() + dy, shadowBase.getZ() + dz, yaw, pitch);
-    }
-
-    private static void ride(int target) {
-        ServerPlayer p = Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0);
-        BlockPos terminal;
-        if (target == PlotTravel.RETURN) {
-            int plot = PlotData.get(p.level().getServer()).plot(p.getUUID());
-            terminal = PlotWorld.terminalPos(plot);
-        } else {
-            terminal = p.blockPosition().offset(3, 0, 0);
-        }
-        PlotTravel.handle(p, new TerminalActionPayload(terminal, target));
     }
 }

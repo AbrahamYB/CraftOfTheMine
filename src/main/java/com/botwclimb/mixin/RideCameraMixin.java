@@ -1,6 +1,6 @@
 package com.botwclimb.mixin;
 
-import com.botwclimb.client.shrine.MudHandClient;
+import com.botwclimb.client.ascend.RideClient;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -28,8 +28,8 @@ public abstract class RideCameraMixin {
     @Inject(method = "tick", at = @At("TAIL"))
     private void botwclimb$clearOfCeiling(CallbackInfo ci) {
         if (entity == null) return;
-        MudHandClient.State s = MudHandClient.get(entity.getId());
-        if (s == null || !s.ascend() || !(s.rising() || s.kind() == 1 && s.phase() == 4)) return; // afterwards vanilla eases the height back by itself
+        RideClient.State s = RideClient.get(entity.getId());
+        if (s == null || !(s.rising() || s.kind() == 1 && s.phase() == 4)) return; // afterwards vanilla eases the height back by itself
         float pitch = Minecraft.getInstance().options.getCameraType().isMirrored() ? -entity.getXRot() : entity.getXRot();
         double clear = Mth.clamp(4 * Math.sin(Math.toRadians(pitch + 2)) + 0.1, CLEAR, CLEAR_MAX); // 4 blocks behind, and the jolt swings it 2 degrees further up
         double left = 2 * clear - com.botwclimb.common.ascend.Ascend.headroom(entity, 2 * clear);

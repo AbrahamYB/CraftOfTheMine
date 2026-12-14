@@ -80,7 +80,7 @@ public final class RenderData {
     }
     *///?} else if >=1.21.2 {
     /*public static boolean hud(net.neoforged.neoforge.client.renderstate.BaseRenderState state) {
-        return com.botwclimb.client.shrine.totk.TotkRide.drawingHud();
+        return com.botwclimb.client.ascend.TotkRide.drawingHud();
     }
     *///?}
 }

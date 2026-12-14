@@ -28,7 +28,7 @@ public abstract class CapeLayerMixin {
             target = "Lnet/minecraft/client/model/PlayerModel;renderCloak(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;II)V"))
     private void botwclimb$cloth(net.minecraft.client.model.PlayerModel<?> m, com.mojang.blaze3d.vertex.PoseStack ps, com.mojang.blaze3d.vertex.VertexConsumer vc, int light, int overlay,
                                  com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> vanilla) {
-        if (!com.botwclimb.client.shrine.totk.TotkCloth.draw(m, botwclimb$player, botwclimb$partial, botwclimb$body, botwclimb$normal, ps.last().pose(), vc, light, overlay))
+        if (!com.botwclimb.client.ascend.TotkCloth.draw(m, botwclimb$player, botwclimb$partial, botwclimb$body, botwclimb$normal, ps.last().pose(), vc, light, overlay))
             vanilla.call(m, ps, vc, light, overlay);
     }
     //?}

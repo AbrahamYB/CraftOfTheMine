@@ -28,7 +28,7 @@ public final class ClimbCamera {
     /** Camera pull-out / pull-in speed per tick (about 0.7 s each way). */
     private static final float ZOOM_STEP = 0.07f;      // pulling out when you grab a wall
     private static final float ZOOM_STEP_BACK = 0.476f; // pulling back in when you let go: very quick, about 0.1 s (5% slower than 0.5)
-    private static final float RIDE_STEP_BACK = 0.1f; // back into the head after a terminal ride: 0.5 s, smooth
+    private static final float RIDE_STEP_BACK = 0.1f; // back into the head after an Ascend or Descend: 0.5 s, smooth
 
     /** The climbing camera sits this much farther behind the player than the normal third-person camera. */
     private static final float CAMERA_FARTHER = 1.25f;
@@ -38,7 +38,7 @@ public final class ClimbCamera {
     private static Phase phase = Phase.OFF;
     private static CameraType saved = CameraType.FIRST_PERSON;
     private static float zoom = 1f, zoomO = 1f; // 0 = camera at the head, 1 = the normal third-person distance
-    private static boolean afterLedge, riding; // riding: a terminal ride holds the view at the normal distance, not the climb's wider one
+    private static boolean afterLedge, riding; // riding: an Ascend or Descend holds the view at the normal distance, not the climb's wider one
     private static int settle;
 
     private ClimbCamera() {}
@@ -124,7 +124,7 @@ public final class ClimbCamera {
         if (p == null || mc.level == null || !p.isAlive() || !p.hasData(BotwClimb.CLIMB)) return false;
         ClimbData d = p.getData(BotwClimb.CLIMB);
         ClimbState s = d.state;
-        if (com.botwclimb.client.shrine.MudHandClient.get(p.getId()) != null) { // a terminal ride: the same eased switch to third person and back as climbing
+        if (com.botwclimb.client.ascend.RideClient.get(p.getId()) != null) { // an Ascend or Descend: the same eased switch to third person and back as climbing
             riding = true; // kept until the camera is back (finish), or the pull-in would jump to the climb's distance
             afterLedge = false;
             settle = 0;
@@ -165,7 +165,6 @@ public final class ClimbCamera {
 
     @SubscribeEvent
     public static void onRespawn(ClientPlayerNetworkEvent.Clone event) {
-        if (!com.botwclimb.client.shrine.MudHandClient.all().isEmpty()) return; // a terminal ride changes world mid-ride: keep the view
         hardRestore();
     }
 

@@ -94,13 +94,6 @@ public class BotwClimb {
                             .of(com.botwclimb.common.altar.StaminaAltarBlockEntity::new, ALTAR_BLOCK.get()).build(null));
                     //?}
 
-    public static final net.neoforged.neoforge.registries.DeferredBlock<com.botwclimb.common.shrine.ShrineTerminalBlock> TERMINAL_BLOCK =
-            block("shrine_terminal", com.botwclimb.common.shrine.ShrineTerminalBlock::new,
-                    net.minecraft.world.level.block.state.BlockBehaviour.Properties.ofFullCopy(net.minecraft.world.level.block.Blocks.STONE).noOcclusion()
-                            .strength(3.5f, 6f).requiresCorrectToolForDrops().pushReaction(com.botwclimb.common.Compat.IMMOVABLE)
-                            .lightLevel(s -> 9));
-    public static final net.neoforged.neoforge.registries.DeferredItem<net.minecraft.world.item.BlockItem> TERMINAL_ITEM = ITEMS.registerSimpleBlockItem(TERMINAL_BLOCK);
-
     private static final DeferredRegister<net.minecraft.core.particles.ParticleType<?>> PARTICLES =
             DeferredRegister.create(net.minecraft.core.registries.Registries.PARTICLE_TYPE, MOD_ID);
     /** The floating Sheikah letters above a lit altar (drawn client side only). */
@@ -109,11 +102,9 @@ public class BotwClimb {
 
     private static final DeferredRegister<net.minecraft.sounds.SoundEvent> SOUNDS =
             DeferredRegister.create(net.minecraft.core.registries.Registries.SOUND_EVENT, MOD_ID);
-    /** The terminal ride's sounds (original, synthesised by tools/ride_sounds.py). */
-    public static final Supplier<net.minecraft.sounds.SoundEvent> SOUND_TERMINAL_OPEN = sound("terminal_open"), SOUND_RIDE_START = sound("ride_start"),
-            SOUND_RIDE_VOID = sound("ride_void"), SOUND_RIDE_VOID_UP = sound("ride_void_up"), SOUND_RIDE_ARRIVE = sound("ride_arrive"), SOUND_RIDE_ARRIVE_RIDER = sound("ride_arrive_rider"),
-            SOUND_RIDE_LAND_RIDER = sound("ride_land_rider"), SOUND_RIDE_JUMP = sound("ride_jump"),
-            SOUND_RIDE_SPARKLE = sound("ride_sparkle"), SOUND_RIDE_LAND = sound("ride_land");
+    /** The sounds of Ascend and Descend (original, synthesised by tools/ride_sounds.py). */
+    public static final Supplier<net.minecraft.sounds.SoundEvent> SOUND_RIDE_VOID = sound("ride_void"), SOUND_RIDE_VOID_UP = sound("ride_void_up"), SOUND_RIDE_ARRIVE = sound("ride_arrive"), SOUND_RIDE_ARRIVE_RIDER = sound("ride_arrive_rider"),
+            SOUND_RIDE_LAND_RIDER = sound("ride_land_rider"), SOUND_RIDE_LAND = sound("ride_land");
 
     private static Supplier<net.minecraft.sounds.SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> net.minecraft.sounds.SoundEvent.createVariableRangeEvent(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(MOD_ID, name)));
@@ -130,7 +121,7 @@ public class BotwClimb {
         modBus.addListener(NetworkHandler::register);
         modBus.addListener(com.botwclimb.common.altar.AltarValues::register);
         modBus.addListener((net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent e) -> {
-            if (e.getTabKey() == net.minecraft.world.item.CreativeModeTabs.FUNCTIONAL_BLOCKS) { e.accept(ALTAR_ITEM); e.accept(TERMINAL_ITEM); }
+            if (e.getTabKey() == net.minecraft.world.item.CreativeModeTabs.FUNCTIONAL_BLOCKS) e.accept(ALTAR_ITEM);
         });
     }
 }

@@ -1,7 +1,7 @@
 package com.botwclimb.dev;
 
 import com.botwclimb.BotwClimb;
-import com.botwclimb.client.shrine.totk.TotkRide;
+import com.botwclimb.client.ascend.TotkRide;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 

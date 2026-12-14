@@ -213,58 +213,6 @@ public class GuideScreen extends Screen {
             for (int z = 0; z < PLATE; z++) block((x + z) % 2 == 0 ? a : b, x, 0, z, t, from + (x + z) * 0.6f);
     }
 
-    /** The player (when in a world) standing at a point of the scene, facing the viewer's side. */
-    public void player(float x, float y, float z, float facing) {
-        if (!shapes) return;
-        var mc = Minecraft.getInstance();
-        if (mc.player == null) return;
-        var p = mc.player;
-        float body = p.yBodyRot, bodyO = p.yBodyRotO, head = p.yHeadRot, headO = p.yHeadRotO, yr = p.getYRot(), yrO = p.yRotO, xr = p.getXRot(), xrO = p.xRotO;
-        p.yBodyRot = p.yBodyRotO = p.yHeadRot = p.yHeadRotO = facing;
-        p.setYRot(facing);
-        p.yRotO = facing;
-        p.setXRot(0f);
-        p.xRotO = 0f;
-        var d = mc.getEntityRenderDispatcher();
-        //? if >=1.21.9 {
-        /*var state = d.extractEntity(p, 1f);
-        state.shadowRadius = 0f; // no shadow under the guide's player
-        state.shadowPieces.clear();
-        submit(c -> d.submit(state, new net.minecraft.client.renderer.state.CameraRenderState(), x, y, z, ps, c));
-        *///?} else if >=1.21.2 {
-        /*d.setRenderShadow(false);
-        d.render(p, x, y, z, 1f, ps, buf, LightTexture.FULL_BRIGHT);
-        d.setRenderShadow(true);
-        *///?} else {
-        d.setRenderShadow(false);
-        d.render(p, x, y, z, 0f, 1f, ps, buf, LightTexture.FULL_BRIGHT);
-        d.setRenderShadow(true);
-        //?}
-        p.yBodyRot = body;
-        p.yBodyRotO = bodyO;
-        p.yHeadRot = head;
-        p.yHeadRotO = headO;
-        p.setYRot(yr);
-        p.yRotO = yrO;
-        p.setXRot(xr);
-        p.xRotO = xrO;
-    }
-
-    /** A flat ring lying on a level of the scene (for glows on the ground). */
-    public void ring(float cx, float y, float cz, float r0, float r1, int argb) {
-        if (!shapes) return;
-        quads((v, m) -> {
-            int n = 40;
-            for (int i = 0; i < n; i++) {
-                double a0 = i * Math.PI * 2 / n, a1 = (i + 1) * Math.PI * 2 / n;
-                vertex(v, m, cx + r0 * Math.cos(a0), y, cz + r0 * Math.sin(a0), argb);
-                vertex(v, m, cx + r0 * Math.cos(a1), y, cz + r0 * Math.sin(a1), argb);
-                vertex(v, m, cx + r1 * Math.cos(a1), y, cz + r1 * Math.sin(a1), argb);
-                vertex(v, m, cx + r1 * Math.cos(a0), y, cz + r1 * Math.sin(a0), argb);
-            }
-        });
-    }
-
     /** A flat arc lying on a level of the scene, from fraction {@code from} to {@code to} of a turn. */
     public void arc(float cx, float y, float cz, float r0, float r1, float from, float to, int argb) {
         if (!shapes) return;
@@ -280,29 +228,6 @@ public class GuideScreen extends Screen {
         });
     }
 
-    /** A flat quad on a level of the scene, from (x0, z0) to (x1, z1). */
-    public void flat(float x0, float z0, float x1, float z1, float y, int argb) {
-        if (!shapes) return;
-        quads((v, m) -> {
-            vertex(v, m, x0, y, z0, argb);
-            vertex(v, m, x0, y, z1, argb);
-            vertex(v, m, x1, y, z1, argb);
-            vertex(v, m, x1, y, z0, argb);
-        });
-    }
-
-    /** A vertical quad from (x0, z0) to (x1, z1), between heights y0 and y1, its colour fading out upward. */
-    public void wall(float x0, float z0, float x1, float z1, float y0, float y1, int argb) {
-        if (!shapes) return;
-        quads((v, m) -> {
-            int top = argb & 0x00FFFFFF;
-            vertex(v, m, x0, y0, z0, argb);
-            vertex(v, m, x1, y0, z1, argb);
-            vertex(v, m, x1, y1, z1, top);
-            vertex(v, m, x0, y1, z0, top);
-        });
-    }
-
     /** Coloured quads in the scene's pose: straight into the buffers, or (from 26.2) handed to the collector, which draws them later. */
     private void quads(java.util.function.BiConsumer<VertexConsumer, Matrix4f> draw) {
         //? if >=26.2 {
@@ -313,7 +238,7 @@ public class GuideScreen extends Screen {
     }
 
     //? if >=1.21.9 {
-    /*/^* Hands models (blocks, items, the player) to the collector: the picture's own from 26.2, before that the game's, drawn at once. ^/
+    /*/^* Hands models (blocks, items) to the collector: the picture's own from 26.2, before that the game's, drawn at once. ^/
     private void submit(java.util.function.Consumer<net.minecraft.client.renderer.SubmitNodeCollector> what) {
         //? if >=26.2 {
         /^what.accept(nodes);

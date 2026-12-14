@@ -6,7 +6,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -14,7 +13,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
-/** Hovering the altar or the terminal in an inventory and holding W opens its guide, as the tooltip says. */
+/** Hovering the altar in an inventory and holding W opens its guide, as the tooltip says. */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class GuideHooks {
     private static final int HOLD = 14;
@@ -24,8 +23,7 @@ public final class GuideHooks {
 
     /** The guide scene an item opens, or -1. */
     private static int sceneFor(ItemStack stack) {
-        Item i = stack.getItem();
-        return i == BotwClimb.ALTAR_ITEM.get() ? 0 : i == BotwClimb.TERMINAL_ITEM.get() ? 1 : -1;
+        return stack.getItem() == BotwClimb.ALTAR_ITEM.get() ? 0 : -1;
     }
 
     @SubscribeEvent

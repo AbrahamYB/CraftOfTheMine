@@ -14,7 +14,7 @@ public final class TestRegistration {
     private TestRegistration() {}
 
     //? if >=1.21.5 {
-    /*private static final Class<?>[] CLASSES = {ClimbPlannerTests.class, PlotTests.class, AscendTests.class};
+    /*private static final Class<?>[] CLASSES = {ClimbPlannerTests.class, AscendTests.class};
 
     private static net.minecraft.resources.Identifier id(String name) {
         return net.minecraft.resources.Identifier.fromNamespaceAndPath(BotwClimb.MOD_ID, name);

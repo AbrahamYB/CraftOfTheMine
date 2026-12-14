@@ -1,4 +1,4 @@
-package com.botwclimb.client.shrine.totk;
+package com.botwclimb.client.ascend;
 
 import com.botwclimb.BotwClimb;
 import net.minecraft.client.Minecraft;
@@ -8,7 +8,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
- * Draws the ribbons round riders going up after the clouds (the stage PlotOutline uses), so they need no depth of their own: drawn with the
+ * Draws the ribbons round riders going up after the clouds (AFTER_WEATHER), so they need no depth of their own: drawn with the
  * player model they either cut pieces out of each other and the clouds, or let the clouds paint over them.
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)

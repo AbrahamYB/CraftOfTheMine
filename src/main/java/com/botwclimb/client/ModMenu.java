@@ -21,7 +21,7 @@ import org.joml.Matrix4f;
 /**
  * The mod's own menu, reached from a small stamina-wheel button to the right of a row of the pause menu and the title screen, so
  * the settings are one click away without another mod's mod list. The idea of a button beside the vanilla menu rows comes from
- * the Create mod (by the Create Team); this is our own code and our own look, the dark panel of the altar and terminal screens.
+ * the Create mod (by the Create Team); this is our own code and our own look, the dark panel of the altar screen.
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class ModMenu {

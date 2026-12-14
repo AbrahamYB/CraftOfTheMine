@@ -10,7 +10,7 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 
 /**
- * Which sides of the terminal and the altar get the soft shadow on the ground around them. A side only has one when there is a floor
+ * Which sides of the altar get the soft shadow on the ground around them. A side only has one when there is a floor
  * under it: on a pillar, beside a cliff or over a hole the shadow would hang in the air, so that side has none. The block models draw a
  * strip per side (and a corner when both of its sides are on), chosen by these four properties.
  * <p>

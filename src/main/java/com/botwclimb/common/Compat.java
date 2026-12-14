@@ -99,13 +99,6 @@ public final class Compat {
         //?}
     }
 
-    /** The push reaction that keeps a block from being moved by pistons (renamed in 26.3). */
-    //? if >=26.3 {
-    /*public static final net.minecraft.world.level.material.PushReaction IMMOVABLE = net.minecraft.world.level.material.PushReaction.IMMOVEABLE;
-    *///?} else {
-    public static final net.minecraft.world.level.material.PushReaction IMMOVABLE = net.minecraft.world.level.material.PushReaction.BLOCK;
-    //?}
-
     /** How a saved number is written for an attachment (a plain codec, or a map codec from 1.21.11 on). */
     //? if >=1.21.6 {
     /*public static <T> com.mojang.serialization.MapCodec<T> attach(com.mojang.serialization.Codec<T> codec) {
@@ -127,24 +120,6 @@ public final class Compat {
         //?} else {
         /*return b;
         *///?}
-    }
-
-    /** The player's name. */
-    public static String name(ServerPlayer p) {
-        //? if >=1.21.9 {
-        /*return p.getGameProfile().name();
-        *///?} else {
-        return p.getGameProfile().getName();
-        //?}
-    }
-
-    /** Where the world's spawn is. */
-    public static net.minecraft.core.BlockPos worldSpawn(ServerLevel level) {
-        //? if >=1.21.9 {
-        /*return level.getRespawnData().pos();
-        *///?} else {
-        return level.getSharedSpawnPos();
-        //?}
     }
 
     /** The damage an arrow is set to do (before speed). */

@@ -9,31 +9,17 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  */
 public final class ClientConfig {
     public static final ModConfigSpec SPEC;
-    private static final ModConfigSpec.IntValue MOTION_BLUR;
-    private static final ModConfigSpec.BooleanValue PLOT_OUTLINE, OUTLINE_MOTION, GLIDER_CAMERA;
+    private static final ModConfigSpec.BooleanValue GLIDER_CAMERA;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
-        b.push("ride");
-        MOTION_BLUR = b.comment("Motion blur while riding, in percent (0 turns it off)").defineInRange("motionBlur", 75, 0, 100);
-        b.pop();
         b.push("glider");
         GLIDER_CAMERA = b.comment("Switch to third person by itself while gliding (off: the view you picked, with F5 or first person, is left alone)").define("autoThirdPerson", true);
-        b.pop();
-        b.push("plots");
-        PLOT_OUTLINE = b.comment("Draw the outline of the plot's 16 chunks while you are inside a plot").define("outline", true);
-        OUTLINE_MOTION = b.comment("The writing on the plot outline drifts slowly round it (off: it stays still)").define("outlineMotion", true);
         b.pop();
         SPEC = b.build();
     }
 
     private ClientConfig() {}
-
-    /** 0..1 */
-    public static float motionBlur() {
-        return get(MOTION_BLUR, 75) / 100f;
-    }
-
 
     public static boolean gliderCamera() {
         return get(GLIDER_CAMERA, true);
@@ -41,14 +27,6 @@ public final class ClientConfig {
 
     public static ModConfigSpec.BooleanValue gliderCameraValue() {
         return GLIDER_CAMERA;
-    }
-
-    public static boolean plotOutline() {
-        return get(PLOT_OUTLINE, true);
-    }
-
-    public static boolean outlineMotion() {
-        return get(OUTLINE_MOTION, true);
     }
 
     private static <T> T get(ModConfigSpec.ConfigValue<T> value, T fallback) {
@@ -61,25 +39,13 @@ public final class ClientConfig {
 
     // ---- the settings screen's handles on the values: read, write (and save) and reset
 
-    public static ModConfigSpec.IntValue motionBlurValue() {
-        return MOTION_BLUR;
-    }
-
-    public static ModConfigSpec.BooleanValue plotOutlineValue() {
-        return PLOT_OUTLINE;
-    }
-
-    public static ModConfigSpec.BooleanValue outlineMotionValue() {
-        return OUTLINE_MOTION;
-    }
-
     public static <T> void set(ModConfigSpec.ConfigValue<T> value, T v) {
         value.set(v);
         SPEC.save();
     }
 
     public static void resetAll() {
-        for (ModConfigSpec.ConfigValue<?> v : new ModConfigSpec.ConfigValue<?>[] {MOTION_BLUR, PLOT_OUTLINE, OUTLINE_MOTION, GLIDER_CAMERA}) reset(v);
+        reset(GLIDER_CAMERA);
         SPEC.save();
     }
 

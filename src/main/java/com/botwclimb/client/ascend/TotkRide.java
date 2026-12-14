@@ -1,14 +1,13 @@
-package com.botwclimb.client.shrine.totk;
+package com.botwclimb.client.ascend;
 
 import com.botwclimb.BotwClimb;
-import com.botwclimb.client.shrine.MudHandClient;
-import com.botwclimb.common.shrine.TerminalRide;
+import com.botwclimb.client.ascend.RideClient;
+import com.botwclimb.common.ascend.AscendRide;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.LightTexture;
@@ -24,31 +23,31 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * The Tears of the Kingdom look of the terminal ride, after two screen recordings of its Ascend
- * travel (beat list and measurements: notes/totk-ride.md). The mod calls these hooks, and only these, while that style is chosen.
+ * The Tears of the Kingdom look of Ascend and Descend, after two screen recordings of its Ascend
+ * travel (beat list and measurements: notes/totk-ride.md).
  * <p>
  * The beats: soft green sparks and a glow gather at the rider's feet (phase 1) while two big ribbons, each a bundle of thin
  * strands, grow into a double helix round them; a hard cut into a dark teal void with a soft column of light, drifting stars,
  * flame-like spikes (going up) or hanging drips (coming home) and the green double helix (drawn on the HUD so that the real
- * world, the world change and the loading screen are all hidden behind it); then a hard cut back to the world with, going to a
- * plot, a pale haze, and a glow on the ground that throws curved green slashes and sparks. There are no rings or bubbles.
+ * world and the move are hidden behind it); then a hard cut back to the world with, going
+ * up, a pale haze, and a glow on the ground that throws curved green slashes and sparks. There are no rings or bubbles.
  * <p>
- * Clock: everything on the HUD runs on wall-clock ticks (50 ms), because the game tick stands still during the loading screen.
+ * Clock: everything on the HUD runs on wall-clock ticks (50 ms), so it stays smooth however the game ticks fall.
  * The world layer uses game time, so that other players' rides can be watched too.
  */
 public final class TotkRide {
     private static final ResourceLocation GLOW = ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "textures/totk/glow.png"),
             STRAND = ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "textures/totk/strand.png");
-    /** Ticks into phase 2 at which the footage cuts from the world (ribbons) to the void; a Return has no ribbons, it cuts as the sinking starts. */
-    private static final float CUT_UP = TerminalRide.FLOAT_TICKS, CUT_HOME = TerminalRide.SINK_DELAY;
+    /** Ticks into phase 2 at which the footage cuts from the world (ribbons) to the void; a Descend has no ribbons, it cuts as the sinking starts. */
+    private static final float CUT_UP = AscendRide.FLOAT_TICKS, CUT_HOME = AscendRide.SINK_DELAY;
     /** Where the void ends, in blocks above the ground the rider arrives on: both ways it lasts until they are all but standing on it. */
     private static float land() {
-        return kind == 1 ? TerminalRide.HOME_SLOW : 0.6f; // coming home the rider is seen drifting down the last blocks in the world, still in the falling pose
+        return kind == 1 ? AscendRide.HOME_SLOW : 0.6f; // coming home the rider is seen drifting down the last blocks in the world, still in the falling pose
     }
 
     // state of the rider's own ride, kept by sync()
     private static boolean voidOn, drawingHud;
-    private static float voidClk, cutClk = -1e9f, phaseClk, lastRide = -1e9f;
+    private static float voidClk, cutClk = -1e9f, phaseClk;
     private static int phase;
     private static long rideSince = -1;
     private static int kind;
@@ -62,8 +61,8 @@ public final class TotkRide {
     private static final float RIDER_Y = 0.6f, RIDER_SIZE = 0.161f; // 15 % bigger than at first, against the spiral
 
     /**
-     * The rider's turn inside the void, kept on the wall clock: the game's own ticks and partial-tick fractions stand still or jump
-     * about during the world change and the loading screen, and a turn measured with them rattles. Starts from where the world's turn
+     * The rider's turn inside the void, kept on the wall clock: the game's own ticks and partial-tick fractions jump about
+     * during the move, and a turn measured with them rattles. Starts from where the world's turn
      * had got to at the cut.
      */
     private static float voidAngle, voidAngleClk, voidAngleFor = Float.NaN;
@@ -117,7 +116,7 @@ public final class TotkRide {
         return drawingHud;
     }
 
-    // ------------------------------------------------------------------------------------------------ the dive (going to a plot)
+    // ------------------------------------------------------------------------------------------------ the dive (going up)
 
     /** One sample per tick of the dive cycle: tilt (degrees), right arm, left arm, right leg, left leg, body lean, right leg out, left leg out (radians). Baked in Blender, see tools/blender_dive.py. */
     private static float[][] diveSamples;
@@ -160,11 +159,11 @@ public final class TotkRide {
     }
 
     /**
-     * Poses a rider going to a plot (called from the player model mixin): in the world, once the ribbons start, the right arm is
+     * Poses a rider going up (called from the player model mixin): in the world, once the ribbons start, the right arm is
      * stretched up and the legs sway; in the void (the rider drawn on the HUD) the whole dive plays. Anyone else is left alone.
      */
     public static void pose(net.minecraft.client.model.PlayerModel m, AbstractClientPlayer p, float pt, boolean hud) {
-        MudHandClient.State s = MudHandClient.get(p.getId());
+        RideClient.State s = RideClient.get(p.getId());
         if (s == null) return;
         if (s.kind() != 0 && s.kind() != 1) return;
         boolean home = s.kind() == 1;
@@ -179,7 +178,7 @@ public final class TotkRide {
             legClock = cutIn;
         } else {
             float now = p.level().getGameTime() + pt, tp = now - s.since();
-            if (s.phase() == 1) cutIn = tp - (home ? TerminalRide.GRAB_HOME : 44f) - (home ? CUT_HOME : CUT_UP);
+            if (s.phase() == 1) cutIn = tp - (home ? AscendRide.GRAB_HOME : 44f) - (home ? CUT_HOME : CUT_UP);
             else if (s.phase() == 2) cutIn = now - s.phaseSince() - (home ? CUT_HOME : CUT_UP);
             else {
                 if (s.phase() >= 4) { // phase 4 in the world is the last tick or two above the floor
@@ -273,7 +272,7 @@ public final class TotkRide {
      * way the body rolls (-1..1).
      */
     static float[] clothSwim(Entity p, float partial, boolean hud) {
-        MudHandClient.State s = MudHandClient.get(p.getId());
+        RideClient.State s = RideClient.get(p.getId());
         if (s == null || s.kind() != 0 || !hud && s.phase() != 2) return new float[3];
         float cutIn = hud ? clk() - voidClk : p.level().getGameTime() + partial - s.phaseSince() - CUT_UP, kicks = smooth((cutIn - 7f) / 6f), ph = cutIn * (float) (2 * Math.PI) / 20f;
         float push = Mth.lerp(smooth((cutIn + 5f) / 8f), -1f, 1f);
@@ -303,7 +302,7 @@ public final class TotkRide {
         com.botwclimb.client.PlayerJoints.sync(m);
     }
 
-    // A rider arriving at a plot (the footage sketches): crouched in a ripple on the ground, they spring straight up as a cat does, high,
+    // A rider who came up (the footage sketches): crouched in a ripple on the ground, they spring straight up as a cat does, high,
     // the body upright, the legs straight with the toes pointed and the arms down at the sides; near the top the arms open out to the
     // sides and stay out while they fall, the knees softening; they land in a squat as the arms drop to the sides, then stand up as normal.
     /** Ticks into the set-down at which the rider springs up out of the crouch, and lands again. */
@@ -346,7 +345,7 @@ public final class TotkRide {
         float air = spring * (1f - squat), drag = Mth.clamp((jump(a + 0.5f) - jump(a - 0.5f)) / 0.38f, -1f, 1f); // + rising, - falling
         float sink = Mth.clamp(squat + 0.3f * ring(a, LANDS - 1f, 9f, 4f), 0f, 1.3f) * (1f - stand); // past the squat and back up
 
-        float[] crouch = LEGS_REST; // not a crouch: sucked into the ground to the waist (see sunk), as in the marker before a Return, the legs straight and out of sight
+        float[] crouch = LEGS_REST; // not a crouch: sucked into the ground to the waist (see sunk), as in the marker before a Descend, the legs straight and out of sight
         float[] l = mix(mix(mix(mix(crouch, LEGS_SPRING, stretch * 0.6f + spring * 0.4f), LEGS_TUCK, soft), LEGS_ALIGHT, sink), LEGS_REST, stand);
         float sway = (float) Math.sin(a * 0.3f) * air;
         l[0] += (-0.12f * soft - 0.08f * sway) * air; // the legs drift apart while they fall, one ahead and one behind
@@ -367,7 +366,7 @@ public final class TotkRide {
         arms[2] -= 0.2f * open * air * (0.5f + 0.5f * (float) Math.sin(a * 0.27f)); // the forearms keep moving
         arms[6] -= 0.2f * open * air * (0.5f + 0.5f * (float) Math.sin(a * 0.27f + 2.1f));
 
-        float body = 0.5f * settle * (1f + 0.2f * coil) * (1f - spring) // leaning forward as in the marker before a Return, deeper in the coil
+        float body = 0.5f * settle * (1f + 0.2f * coil) * (1f - spring) // leaning forward as in the marker before a Descend, deeper in the coil
                 + (-0.1f * Math.max(0f, drag) + 0.12f * soft) * air // arched back on the way up, tipping forward on the way down
                 + 0.35f * sink;
         float[] q = new float[14];
@@ -387,7 +386,7 @@ public final class TotkRide {
         float[] q = arrivePose(a);
         if (a > LANDS + 18f) return;
         apply(m, java.util.Arrays.copyOfRange(q, 4, 13), java.util.Arrays.copyOfRange(q, 0, 4), q[13], 0f);
-        float hang = 1f - smooth((a - SPRING + 3f) / 4f); // sunk in, the legs hang straight from the hips as in the marker before a Return (which leaves them to vanilla), not swung back with the lean; they go with it from just before the spring
+        float hang = 1f - smooth((a - SPRING + 3f) / 4f); // sunk in, the legs hang straight from the hips as in the marker before a Descend (which leaves them to vanilla), not swung back with the lean; they go with it from just before the spring
         if (hang > 0f) {
             float back = 12f * (float) Math.sin(q[13]) * hang, up = 12f * (1f - (float) Math.cos(q[13])) * hang;
             m.rightLeg.z -= back; m.leftLeg.z -= back;
@@ -428,7 +427,7 @@ public final class TotkRide {
     }
 
     /**
-     * A Return rider set down, over the 0.9 s the ride still holds them: the arms and the raised knee finish letting go. The right hand is
+     * A Descend's rider set down, over the 0.9 s the ride still holds them: the arms and the raised knee finish letting go. The right hand is
      * still over the head with the left forearm held out in front, then both forearms come down in front, then the arms hang.
      */
     private static void landed(net.minecraft.client.model.PlayerModel m, float t) {
@@ -498,12 +497,12 @@ public final class TotkRide {
             ARMS_LOWER = {0.3f, 0.1f, -0.9f, 0f, 0.3f, -0.1f, -0.9f, 0f, 0f},
             // then in the crouch
             ARMS_PRESS = {-0.5f, 0.5f, -0.35f, -1.25f, -0.5f, -0.5f, -0.35f, 1.25f, 0f}, // the press before the jump: upper arms out and a little forward, forearms bent well in, so the hands close the space in front, ready to push
-            ARMS_CROUCH = ARMS_HOLD; // as when waist deep in the marker before a Return: out to both sides and a little forward, as if the hands were on its rim
+            ARMS_CROUCH = ARMS_HOLD; // as when waist deep in the marker before a Descend: out to both sides and a little forward, as if the hands were on its rim
 
     /** How long the pull into the swim takes, and then the push out into it. */
     private static final float PULL = 8f;
     /** Ticks after the lift-off the pull into the swim starts: at the rumble (see sounds), when the rider stalls under the void. Until then the knee-bend is held. */
-    private static final float SWIM_AT = TerminalRide.FLOAT_RISE - 2;
+    private static final float SWIM_AT = AscendRide.FLOAT_RISE - 2;
 
     /** Models the ride has posed and not yet put back. */
     private static final java.util.Set<Object> POSED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
@@ -541,24 +540,24 @@ public final class TotkRide {
 
     private TotkRide() {}
 
-    /** Where the rider's middle is on the screen, in pixels; on the Return they come in from the bottom of the screen (footage: at the middle after 0.3 s). */
+    /** Where the rider's middle is on the screen, in pixels; on the Descend they come in from the bottom of the screen (footage: at the middle after 0.3 s). */
     private static float riderY(int h, float t) {
         if (kind != 1) return h * RIDER_Y;
         return h * RIDER_Y * 1.1f; // where the rider is going up, 10 % lower
     }
 
-    /** Blocks the drawn model of a rider is lowered by: the dip of a Return's twist, or the crouch before an ascent. */
+    /** Blocks the drawn model of a rider is lowered by: the dip of a Descend's twist, or the crouch before an ascent. */
 
-    /** Blocks a Return rider is drawn sunk into the ground while they wait in the marker: to the waist. */
+    /** Blocks a Descend's rider is drawn sunk into the ground while they wait in the marker: to the waist. */
     private static final float WAIST = 0.8f;
 
     public static float sunk(net.minecraft.world.entity.Entity p, float partial) {
-        MudHandClient.State s = MudHandClient.get(p.getId());
+        RideClient.State s = RideClient.get(p.getId());
         if (s == null) return 0f;
         float now = p.level().getGameTime() + partial, t = now - s.since(), tp = now - s.phaseSince();
-        if (s.kind() == 0 && s.phase() >= 4) { // arriving at a plot: crouched on the ground, then the jump (the crouch's lowering eases off in the air)
+        if (s.kind() == 0 && s.phase() >= 4) { // arriving on top: crouched on the ground, then the jump (the crouch's lowering eases off in the air)
             float a = s.phase() == 4 ? 0f : tp, up = jump(a);
-            if (a < SPRING + 1f) return WAIST; // sunk in, exactly as deep as the marker before a Return
+            if (a < SPRING + 1f) return WAIST; // sunk in, exactly as deep as the marker before a Descend
             if (jumpRising(a)) return WAIST * (1f - up / 1.7f) - up; // one curve from waist deep up to the top: being pulled out of the ground and the jump are a single motion, not one stacked on the other (that stuttered)
             return legDrop(arrivePose(a)) * (1f - Math.min(1f, up / 0.3f)) - up; // the fall, and the landing's squat as the feet reach the ground
         }
@@ -576,7 +575,7 @@ public final class TotkRide {
         return smooth((lift + 6f) / 5f) * (1f - smooth((lift - 1f) / 4f));
     }
 
-    /** A Return rider's turn out of the void: the ride it belongs to, the angle (degrees) and phase tick it began at, degrees a tick, and the last angle drawn while falling. */
+    /** A Descend's rider's turn out of the void: the ride it belongs to, the angle (degrees) and phase tick it began at, degrees a tick, and the last angle drawn while falling. */
     private static final class Turn {
         long ride;
         float from, at, rate, last;
@@ -588,7 +587,7 @@ public final class TotkRide {
      * Begins the turn out of the void where the void's own turn had got to (a fresh start from 0 was a jump of up to half a turn), at the speed
      * nearest HOME_TURN_LAND that, slowing evenly over SPIN_STOP after the touch-down, stops facing the way they faced.
      */
-    private static Turn turn(Entity e, MudHandClient.State s, float tp, float partial) {
+    private static Turn turn(Entity e, RideClient.State s, float tp, float partial) {
         Turn t = TURNS.get(e.getId());
         if (t != null && t.ride == s.since()) return t;
         t = new Turn();
@@ -596,26 +595,26 @@ public final class TotkRide {
         t.at = tp;
         t.from = t.last = e == Minecraft.getInstance().player ? (float) Math.toDegrees((cutClk - voidClk) * HOME_TURN) % 360f : 0f;
         double h = Mth.lerp(partial, e.yo, e.getY()) - s.startY();
-        int fall = 1; // the ticks the drop will take (as TerminalRide's phase 4)
-        for (; h > 0.02 && fall < 120; fall++) h -= Math.min(h, h < TerminalRide.HOME_SLOW ? 0.123 + 0.16 * h : Math.min(TerminalRide.MAX_SPEED, (0.3 + 0.2 * h) * 1.57));
+        int fall = 1; // the ticks the drop will take (as AscendRide's phase 4)
+        for (; h > 0.02 && fall < 120; fall++) h -= Math.min(h, h < AscendRide.HOME_SLOW ? 0.123 + 0.16 * h : Math.min(AscendRide.MAX_SPEED, (0.3 + 0.2 * h) * 1.57));
         float ticks = fall + SPIN_STOP / 2f, want = (float) Math.toDegrees(HOME_TURN_LAND);
         int turns = Math.max(1, Math.round((t.from + want * ticks) / 360f));
         t.rate = (turns * 360f - t.from) / ticks;
         TURNS.put(e.getId(), t);
         return t;
     }
-    /** Ticks after a Return rider touches down that their turn takes to stop; the landing pose and glow follow only then. */
+    /** Ticks after a Descend's rider touches down that their turn takes to stop; the landing pose and glow follow only then. */
     public static final float SPIN_STOP = 8.5f;
-    /** How much quicker than it was first made the whole Return plays (its own clocks are divided by this): 15% less time. */
+    /** How much quicker than it was first made the whole Descend plays (its own clocks are divided by this): 15% less time. */
     private static final float HOME_PACE = 0.85f;
-    /** Radians a tick a Return rider turns while falling, in the void and out of it, in step with the spiral round them. */
+    /** Radians a tick a Descend's rider turns while falling, in the void and out of it, in step with the spiral round them. */
     private static final float HOME_TURN = 0.7f;
     /** Out of the void, drifting the last blocks down, the rider turns at 5/8 of that: the drop there is short, so the void's speed spun them far too often. */
     private static final float HOME_TURN_LAND = HOME_TURN * 5f / 8f;
 
     /** The angle in degrees the rider's model is turned by this frame (0 for anyone who is not spinning). */
     public static float spin(int entityId, float partial) {
-        MudHandClient.State s = MudHandClient.get(entityId);
+        RideClient.State s = RideClient.get(entityId);
         Minecraft mc = Minecraft.getInstance();
         if (s == null || s.kind() != 1 || mc.level == null) return 0f;
         float tp = mc.level.getGameTime() + partial - s.phaseSince();
@@ -648,20 +647,14 @@ public final class TotkRide {
     }
 
     /** Follows the rider's own ride: when its phase began and when the void starts and ends. Safe to call as often as needed. */
-    private static MudHandClient.State sync(Minecraft mc) {
+    private static RideClient.State sync(Minecraft mc) {
         float c = clk();
-        boolean loading = mc.screen instanceof ReceivingLevelScreen;
-        MudHandClient.State s = mc.player == null ? null : MudHandClient.get(mc.player.getId());
+        RideClient.State s = mc.player == null ? null : RideClient.get(mc.player.getId());
         if (s == null) {
-            if (loading && c - lastRide < 160f) { // the world change: the rider has no state for a moment, but the void must not drop
-                if (!voidOn) { voidOn = true; voidClk = c; }
-            } else {
-                voidOn = false;
-                phase = 0;
-            }
+            voidOn = false;
+            phase = 0;
             return null;
         }
-        lastRide = c;
         if (s.since() != rideSince) {
             rideSince = s.since();
             voidOn = false;
@@ -674,7 +667,10 @@ public final class TotkRide {
             phaseClk = c;
         }
         float tp = c - phaseClk, h = (float) (mc.player.getY() - s.startY());
-        boolean want = phase == 3 || phase == 2 && (tp >= (kind == 1 ? CUT_HOME : CUT_UP) || kind == 0 && !s.ascend() && mc.player.getDeltaMovement().y > 0.4) || phase == 4 && (h > land() || s.ascend() && kind == 0 && tp < TerminalRide.DROP_TICKS - 2 || s.ascend() && kind == 1 && (mc.level.getGameTime() == s.phaseSince() || mc.player.getY() >= mc.player.yo && voidOn && mc.level.getGameTime() - s.phaseSince() < 8)) || loading; // an Ascend waits on the ground in it as long as a ride to a plot falls; a Descend comes out of it already falling (the drop starts a moment after the move) and once the camera has settled there (RideCameraMixin); going up to a plot (an Ascend may float that fast to a high ceiling, and never climbs), also the moment the climb starts: the server counts from when it began the phase, which is a little before this client heard of it, so the climb could show a frame or two in the world before the cut (a jump of the rider and the spiral)
+        // an Ascend waits on the ground in the void for DROP_TICKS; a Descend comes out of it already falling (the drop starts a moment after the move) and once the camera has settled there (RideCameraMixin)
+        boolean want = phase == 3 || phase == 2 && tp >= (kind == 1 ? CUT_HOME : CUT_UP)
+                || phase == 4 && (h > land() || (kind == 0 ? tp < AscendRide.DROP_TICKS - 2
+                : mc.level.getGameTime() == s.phaseSince() || mc.player.getY() >= mc.player.yo && voidOn && mc.level.getGameTime() - s.phaseSince() < 8));
         if (want && !voidOn) {
             voidOn = true;
             voidClk = c;
@@ -687,8 +683,8 @@ public final class TotkRide {
 
     // ------------------------------------------------------------------------------------------------ world layer
 
-    /** Drawn for every player riding a terminal (the rider and anyone watching), in the same space as the mud layer: origin at the feet, y up. */
-    public static void layer(PoseStack ps, com.botwclimb.client.Buffers buffer, int light, AbstractClientPlayer p, MudHandClient.State s, float partial, boolean hud) {
+    /** Drawn for every rider (for themselves and anyone watching), in the space of their model's layers: origin at the feet, y up. */
+    public static void layer(PoseStack ps, com.botwclimb.client.Buffers buffer, int light, AbstractClientPlayer p, RideClient.State s, float partial, boolean hud) {
         if (hud) return; // the rider drawn into the void on the HUD must not carry the world effects with them
         float now = p.level().getGameTime() + partial, t = now - s.since(), tp = now - s.phaseSince();
         float h = (float) (Mth.lerp(partial, p.yo, p.getY()) - s.startY());
@@ -721,7 +717,7 @@ public final class TotkRide {
                     swirl(buffer.getBuffer(markerType()), pose, age - 2f, 1.0f, swirlAlpha(age), true); // the strands' colour, blended, so they stay green on a bright floor
                     landing(buffer.getBuffer(glow()), pose, age); // then their light (a buffer is fetched again after another type was used)
                 }
-                else if (tp >= LANDS) { // arriving at a plot: the swirls play once the jump has set them down
+                else if (tp >= LANDS) { // arriving on top: the swirls play once the jump has set them down
                     PoseStack.Pose g = ground(ps, p, partial, h);
                     arrival(buffer.getBuffer(markerType()), g, tp - LANDS, true); // the strands' colour, blended, so they stay green on a bright floor
                     arrival(buffer.getBuffer(glow()), g, tp - LANDS, false); // then their light
@@ -744,7 +740,7 @@ public final class TotkRide {
         return ps.last();
     }
 
-    /** The render type of the Return's exit marker: blended over the ground, not added to it, so its cyan stays deep on a bright floor. */
+    /** The render type of the Descend's exit marker: blended over the ground, not added to it, so its cyan stays deep on a bright floor. */
     public static RenderType markerType() {
         return RenderType.entityTranslucentEmissive(STRAND); // white: the grey glow texture darkened the ground under the marker like a shadow
     }
@@ -768,8 +764,8 @@ public final class TotkRide {
         if (mc.level == null) return;
         float partial = com.botwclimb.client.ClientCompat.partialTick(false), now = mc.level.getGameTime() + partial;
         net.minecraft.world.phys.Vec3 cam = com.botwclimb.client.ClientCompat.cameraPos();
-        for (var e : MudHandClient.all().entrySet()) {
-            MudHandClient.State s = e.getValue();
+        for (var e : RideClient.all().entrySet()) {
+            RideClient.State s = e.getValue();
             boolean up = s.kind() == 0 && s.phase() <= 2, home = s.kind() == 1 && s.phase() >= 4; // going up before the void; coming home after it
             if (!up && !home) continue;
             Entity p = mc.level.getEntity(e.getKey());
@@ -779,7 +775,7 @@ public final class TotkRide {
             // come out of the void, and once they land it winds away from the top down to the ground over 0.55 s
             float k = up ? (s.phase() == 1 ? smooth((now - s.since() - 28f) / 14f) : 1f) : (s.phase() == 4 ? 1f : 1f - smooth((now - s.phaseSince()) / 11f));
             if (k <= 0.01f) continue;
-            double rise = up && s.ascend() ? Mth.lerp(partial, p.yo, p.getY()) - s.startY() - 4.5 : 0, along = rise > 0 ? rise - 2.5 * (1 - Math.exp(-rise / 2.5)) : 0; // under a high ceiling an Ascend floats further than the ribbons reach: from 4.5 blocks up they ease into rising along
+            double rise = up ? Mth.lerp(partial, p.yo, p.getY()) - s.startY() - 4.5 : 0, along = rise > 0 ? rise - 2.5 * (1 - Math.exp(-rise / 2.5)) : 0; // under a high ceiling an Ascend floats further than the ribbons reach: from 4.5 blocks up they ease into rising along
             ps.pushPose();
             ps.translate(Mth.lerp(partial, p.xo, p.getX()) - cam.x, s.startY() + 0.03 + along - cam.y, Mth.lerp(partial, p.zo, p.getZ()) - cam.z);
             ps.scale(0.9375f, 0.9375f, 0.9375f); // the size they had when drawn with the player model
@@ -788,15 +784,15 @@ public final class TotkRide {
         }
     }
 
-    /** The Return's exit marker, drawn for the rider and anyone watching in the same space as {@link #layer}; it lies still while the rider twists. */
-    public static void marker(PoseStack ps, VertexConsumer vc, AbstractClientPlayer p, MudHandClient.State s, float partial) {
+    /** The Descend's exit marker, drawn for the rider and anyone watching in the same space as {@link #layer}; it lies still while the rider twists. */
+    public static void marker(PoseStack ps, VertexConsumer vc, AbstractClientPlayer p, RideClient.State s, float partial) {
         float now = p.level().getGameTime() + partial, t = now - s.since(), tp = now - s.phaseSince();
         float h = (float) (Mth.lerp(partial, p.yo, p.getY()) - s.startY());
         ps.pushPose();
         ps.translate(0, 1.501, 0);
         ps.scale(-1, -1, 1);
         ps.mulPose(Axis.YP.rotationDegrees(-spin(p.getId(), partial)));
-        if (s.kind() == 0) { // arriving at a plot: the rider comes down into a ripple and crouches in it; it fades as they spring out
+        if (s.kind() == 0) { // arriving on top: the rider comes down into a ripple and crouches in it; it fades as they spring out
             float a = s.phase() == 4 ? 0f : tp;
             whirl(vc, ground(ps, p, partial, h), now, s.phase() == 4 ? smooth((3f - h) / 2.4f) : 1f, 1f - smooth((a - SPRING - 12f) / 10f)); // lasts well past the spring
         } else if (s.phase() == 1) whirl(vc, ground(ps, p, partial, h), now, smooth(t / 6f), 1f);
@@ -805,7 +801,7 @@ public final class TotkRide {
         ps.popPose();
     }
 
-    /** A Return's arrival (footage, down.mov 3.9 - 5.6 s): a white-cyan glow on the floor first, then the slashes swirl up out of it, then both fade. */
+    /** A Descend's arrival (footage, down.mov 3.9 - 5.6 s): a white-cyan glow on the floor first, then the slashes swirl up out of it, then both fade. */
     private static void landing(VertexConsumer vc, PoseStack.Pose pose, float age) {
         disc(vc, pose, 0.03f, 0.8f + 1.0f * smooth(age / 7f), 40, 230, 150, (int) (130 * smooth(age / 3f) * (1f - smooth((age - 14f) / 10f)))); // a soft green glow on the floor, no white
         swirl(vc, pose, age - 2f, 1.0f, swirlAlpha(age), false);
@@ -816,7 +812,7 @@ public final class TotkRide {
     }
 
     /**
-     * A rider arriving at a plot has landed from their jump (the user's reference image, measured against the drawn skeleton): big green
+     * A rider who came up has landed from their jump (the user's reference image, measured against the drawn skeleton): big green
      * ribbons, each a bundle of strands like the spiral's, sweep round the rider 1 - 1.4 blocks out from the body, from the feet up to
      * about 2.4 blocks (well over the head), two arcing over it. They are thick, with ragged flame-like tongues off their edges, a light
      * core down each strand, cyan at the feet and green above, and green dust round them. They unwind from one end, turn slowly round the
@@ -900,7 +896,7 @@ public final class TotkRide {
         return new float[] {k * 0.785f + 0.6f * hash(k, 91) + turn * (0.7f + 0.6f * hash(k, 96)), (1.7f + 1.3f * hash(k, 92)) * (k % 3 == 0 ? -1f : 1f), y0, y1, 1.0f + 0.4f * hash(k, 95)};
     }
 
-    /** Ticks after a rider's landing at a plot when the last flake of the arrival's flames is gone (its set-down lasts this long past the landing). */
+    /** Ticks after a risen rider's landing when the last flake of the arrival's flames is gone (its set-down lasts this long past the landing). */
     private static final float ARRIVAL_END = 44f;
 
     /**
@@ -1001,7 +997,7 @@ public final class TotkRide {
     }
 
     /**
-     * The exit marker of a Return, as in the footage (down.mov): a dim teal pool close round the rider and two cyan rings that waver like the
+     * The exit marker of a Descend, as in the footage (down.mov): a dim teal pool close round the rider and two cyan rings that waver like the
      * edge of water, thick in places and thin in others, with strands that branch off them and trail away. Ripples leave the outer ring one
      * after another: each spreads to a fixed distance and fades away as it gets there. Nothing in it starts over visibly.
      */
@@ -1211,7 +1207,7 @@ public final class TotkRide {
     }
 
     /**
-     * The Return's landing (footage): long green strands, like the spiral's, sweep round the rider well out from the body, low on one side
+     * The Descend's landing (footage): long green strands, like the spiral's, sweep round the rider well out from the body, low on one side
      * and rising to about head height on the other, turning counter-clockwise; they unwind from the floor up, then fade from their tails,
      * with fine teal specks round them. Cyan near the floor, green higher up, a light core down each strand; nothing white.
      */
@@ -1261,16 +1257,16 @@ public final class TotkRide {
 
     // ------------------------------------------------------------------------------------------------ HUD
 
-    /** Screen-space effects of the rider's own ride (white-outs, fades, speed lines), after the HUD; also called over the world-loading screen. */
+    /** Screen-space effects of the rider's own ride (the void, and the fades after it); called once under the HUD and once over it. */
     public static void hud(GuiGraphics g, float partial, boolean belowHud) {
         Minecraft mc = Minecraft.getInstance();
-        MudHandClient.State s = sync(mc);
+        RideClient.State s = sync(mc);
         float c = clk();
         int w = g.guiWidth(), h = g.guiHeight();
         if (s == null && !voidOn) return;
         Matrix4f m = com.botwclimb.client.GuiShapes.pose(g);
         if (voidOn) {
-            if (belowHud == mc.screen instanceof ReceivingLevelScreen) return; // the void is drawn under the HUD, or over the loading screen, which covers the HUD
+            if (!belowHud) return; // the void is drawn under the HUD
             float age = c - voidClk;
             if (voidAngleFor != voidClk) { // a new void: carry on from the world's turn
                 voidAngleFor = voidClk;
@@ -1284,15 +1280,15 @@ public final class TotkRide {
             //? if <1.21.6
             g.flush();
             //? if <1.21.6
-            drawHelix3d(mc, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight(), c, kind == 1 ? -1f : 1f); // the Return has the helix too (footage)
-            if (!(mc.screen instanceof ReceivingLevelScreen) && mc.player != null) rider(g, mc, w, h, partial);
+            drawHelix3d(mc, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight(), c, kind == 1 ? -1f : 1f); // the Descend has the helix too (footage)
+            if (mc.player != null) rider(g, mc, w, h, partial);
             return;
         }
         if (s == null || belowHud) return;
         float tp = c - phaseClk, after = c - cutClk;
         float dim = 0f, haze = 0f, tint = 0f, flash = 0f;
         switch (s.phase()) {
-            case 1 -> dim = s.kind() == 1 ? 0.15f * smooth((tp - 17f) / 17f) : 0f; // a Return's scene darkens a little while the marker opens; going up nothing darkens
+            case 1 -> dim = s.kind() == 1 ? 0.15f * smooth((tp - 17f) / 17f) : 0f; // a Descend's scene darkens a little while the marker opens; going up nothing darkens
             case 2 -> dim = s.kind() == 1 ? 0.15f : 0f;
             default -> { }
         }
@@ -1545,8 +1541,8 @@ public final class TotkRide {
             p.setXRot(0f);
             p.xRotO = 0f;
             p.hurtTime = 0; // no red flash
-            float fall = clk() - voidClk; // a Return rider turns about their own axis as they fall, about a turn in 0.9 s, upright: no tilt or sway to the sides
-            float size = h * RIDER_SIZE * (kind == 1 ? 1.1f : 1f); // the Return's raised knee makes the figure shorter: drawn a tenth bigger it matches the rider going up
+            float fall = clk() - voidClk; // a Descend's rider turns about their own axis as they fall, about a turn in 0.9 s, upright: no tilt or sway to the sides
+            float size = h * RIDER_SIZE * (kind == 1 ? 1.1f : 1f); // the Descend's raised knee makes the figure shorter: drawn a tenth bigger it matches the rider going up
             Quaternionf rot = kind == 1 ? new Quaternionf().rotateZ((float) Math.PI).rotateY(fall * HOME_TURN)
                     : diveRotation(clk() - voidClk); // going up: no turn, they dive
             //? if >=1.21.9 {
@@ -1618,9 +1614,9 @@ public final class TotkRide {
         sync(mc);
         if (mc.level == null) return;
         // going up the recording starts as the rider stops dead, 24 ticks before the cut: its rumble is the hit before passing through, with the camera's jolt, and its second swell (1.3 s in) the entry into the void
-        MudHandClient.State own = mc.player == null ? null : MudHandClient.get(mc.player.getId());
-        boolean rumble = phase == 2 && clk() - phaseClk >= SWIM_AT;
-        if (own != null && own.ascend() && own.rising()) { // an Ascend: when the head meets the ceiling, a tick later so that the picture (drawn between ticks) has got there too, never before
+        RideClient.State own = mc.player == null ? null : RideClient.get(mc.player.getId());
+        boolean rumble = false;
+        if (own != null && own.rising()) { // an Ascend: when the head meets the ceiling, a tick later so that the picture (drawn between ticks) has got there too, never before
             boolean touching = com.botwclimb.common.ascend.Ascend.headroom(mc.player, 1) < 0.01;
             rumble = touching && touched && clk() - phaseClk >= SWIM_AT - 4 || clk() - phaseClk >= SWIM_AT + 10;
             touched = touching;
@@ -1633,9 +1629,9 @@ public final class TotkRide {
         voidWas = voidOn;
         if (PLAYED.size() > 256) PLAYED.clear();
         long now = mc.level.getGameTime();
-        for (var e : MudHandClient.all().entrySet()) {
+        for (var e : RideClient.all().entrySet()) {
             Entity who = mc.level.getEntity(e.getKey());
-            MudHandClient.State s = e.getValue();
+            RideClient.State s = e.getValue();
             if (who == null) continue;
             long t = now - s.since(), tp = now - s.phaseSince();
             if (s.kind() == 0) {
@@ -1654,7 +1650,7 @@ public final class TotkRide {
 
     private static net.minecraft.client.resources.sounds.SoundInstance riderSound;
 
-    /** The rider's own ride sound: not placed in the world and not tied to the player, who is replaced when the ride changes world. */
+    /** The rider's own ride sound: not placed in the world and not tied to the player. */
     private static void hear(Minecraft mc, net.minecraft.sounds.SoundEvent sound) {
         if (RECORDING) com.mojang.logging.LogUtils.getLogger().info("ride sound {} at frame {} volume {}", net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.getKey(sound), com.botwclimb.dev.AutoShots.frame(), 1f);
         riderSound = new net.minecraft.client.resources.sounds.AbstractSoundInstance(sound, net.minecraft.sounds.SoundSource.PLAYERS, mc.level.getRandom()) {{
@@ -1667,12 +1663,7 @@ public final class TotkRide {
         if (handle != null) handle.execute(ch -> org.lwjgl.openal.AL10.alSourcei(((com.botwclimb.mixin.AlSourceAccess) ch).botwclimb$source(), org.lwjgl.openal.SOFTDirectChannels.AL_DIRECT_CHANNELS_SOFT, org.lwjgl.openal.AL10.AL_TRUE));
     }
 
-    /** Whether the rider's ride sound is playing; it is kept when the world change stops all sounds (see SoundManagerMixin). */
-    public static boolean riderSoundPlaying() {
-        return riderSound != null && Minecraft.getInstance().getSoundManager().isActive(riderSound);
-    }
-
-    private static void at(Minecraft mc, Entity who, MudHandClient.State s, String name, long ticks, long when, net.minecraft.sounds.SoundEvent sound, float volume) {
+    private static void at(Minecraft mc, Entity who, RideClient.State s, String name, long ticks, long when, net.minecraft.sounds.SoundEvent sound, float volume) {
         if (ticks >= when && ticks < when + 4 && PLAYED.add(who.getId() + ":" + s.since() + ":" + name)) play(mc, who, sound, volume);
     }
 
@@ -1688,15 +1679,15 @@ public final class TotkRide {
         if (mc.level == null) return;
         var rand = mc.level.getRandom();
         long now = mc.level.getGameTime();
-        for (var e : MudHandClient.all().entrySet()) {
+        for (var e : RideClient.all().entrySet()) {
             Entity who = mc.level.getEntity(e.getKey());
-            MudHandClient.State s = e.getValue();
+            RideClient.State s = e.getValue();
             if (who == null) continue;
             float t = now - s.since(), tp = now - s.phaseSince();
             double x = who.getX(), y = who.getY(), z = who.getZ();
             boolean home = s.kind() == 1;
             if (!home && s.phase() >= 4 && who instanceof net.minecraft.world.entity.LivingEntity le) { // arriving: crouch and jump the way they look, not where the body last pointed
-                le.yBodyRot = le.yBodyRotO = le.yHeadRot = le.yHeadRotO = le.getYRot(); // the view's direction: after the world change the head's turn is stale and pointed the body sideways
+                le.yBodyRot = le.yBodyRotO = le.yHeadRot = le.yHeadRotO = le.getYRot(); // the view's direction: after the move the head's turn can be stale
             }
             switch (s.phase()) {
                 case 1 -> {
@@ -1720,7 +1711,7 @@ public final class TotkRide {
                     }
                 }
                 case 5 -> {
-                    for (int i = 0; i < 3 && tp < 12f && !home; i++) { // a Return's landing has its own specks
+                    for (int i = 0; i < 3 && tp < 12f && !home; i++) { // a Descend's landing has its own specks
                         double an = rand.nextDouble() * 6.283, r = 0.3 + rand.nextDouble() * 0.8;
                         mc.level.addParticle(dust(0.3f, 1f, 0.5f), x + Math.cos(an) * r, y + 0.1, z + Math.sin(an) * r, Math.cos(an + 1.57) * 0.12, 0.05 + rand.nextDouble() * 0.05, Math.sin(an + 1.57) * 0.12);
                     }
@@ -1746,13 +1737,6 @@ public final class TotkRide {
         if (voidOn) return fov * (1f + 0.15f * (1f - smooth((c - voidClk) / 8f)));
         if (phase == 2 && kind == 0) return fov * (1f + 0.12f * smooth((c - phaseClk) / CUT_UP));
         return fov;
-    }
-
-    /** 0..1: how strong the full-screen motion blur should be this frame (0 = off). */
-    public static float blur(float partial) {
-        sync(Minecraft.getInstance());
-        float c = clk();
-        return 0f; // no blur: smearing the screen up and down stretched the rider
     }
 
     private static float smooth(float u) {

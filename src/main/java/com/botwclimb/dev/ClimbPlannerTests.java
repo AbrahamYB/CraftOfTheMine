@@ -1094,8 +1094,8 @@ public class ClimbPlannerTests {
             com.botwclimb.common.paraglider.ParagliderController.broadcast(modless, true, false);
             com.botwclimb.common.Net.toPlayer(modless, new com.botwclimb.network.BulletSlowPayload(new int[0]));
             com.botwclimb.common.Net.toWatchers(modless, new com.botwclimb.network.BulletSlowPayload(new int[0]), true);
-            com.botwclimb.common.shrine.TerminalRide.start(modless, 0);
-            com.botwclimb.common.shrine.TerminalRide.onLogout(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(modless));
+            com.botwclimb.common.ascend.AscendRide.start(modless, false, modless.getX(), modless.getY(), modless.getZ(), 0, 1);
+            com.botwclimb.common.ascend.AscendRide.onLogout(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(modless));
         } catch (RuntimeException e) {
             h.fail("sending to a player without the mod threw: " + e);
         }

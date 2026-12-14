@@ -12,12 +12,11 @@ import org.joml.Matrix4f;
 
 import java.util.List;
 
-/** The guide's scenes: the stamina altar, and the shrine terminal with the plot it leads to. */
+/** The guide's scenes: the stamina altar. */
 public final class GuideScenes {
     private GuideScenes() {}
 
-    private static final BlockState WHITE = Blocks.WHITE_CONCRETE.defaultBlockState(), SNOW = Blocks.SNOW_BLOCK.defaultBlockState(), GRASS = Blocks.GRASS_BLOCK.defaultBlockState();
-    private static final int SILVER = 0xFFE8EEF2, INLAY = 0xFF1B5A50, MARK = 0xFF00F25A;
+    private static final BlockState WHITE = Blocks.WHITE_CONCRETE.defaultBlockState(), SNOW = Blocks.SNOW_BLOCK.defaultBlockState();
 
     /**
      * The table of values pops up at TABLE_START; from THROW0 its items are thrown onto the altar one by one, most valuable first
@@ -50,52 +49,6 @@ public final class GuideScenes {
         s.note(t, TABLE_END + 68, TABLE_END + 126, "values_gear_extra", 2.5f, 1.8f, 2.5f, false);
         if (t >= WHEEL_AT) s.flatAt(3.9f, 3.0f, 2.2f, (g, at) -> wheel(g, at[0], at[1], Math.min(1f, (t - WHEEL_AT) / 8f), pts));
     });
-
-    /** The rider in both terminal scenes faces the terminal, which is north of them. */
-    private static final float FACE_TERMINAL = 180f;
-
-    public static final GuideScreen.Scene TERMINAL = scene("terminal", () -> new ItemStack(BotwClimb.TERMINAL_ITEM.get()), 250, new int[] {40, 150}, (s, t) -> {
-        s.plate(WHITE, SNOW, t, 0);
-        s.block(BotwClimb.TERMINAL_BLOCK.get().defaultBlockState(), 2, 1, 1, t, 14);
-        float px = 2.5f, pz = 3.3f;
-        float rise = t < 175 ? 0f : (float) Math.pow((t - 175) / 24f, 2) * 6f;
-        if (t >= 26 && rise < 5.5f) s.player(px, 1f + rise, pz, FACE_TERMINAL);
-        s.click(t, 34, 2.5f, 1.6f, 1.5f);
-        s.note(t, 40, 110, "terminal_pick", 2.5f, 1.6f, 1.5f, true);
-        if (t >= 120 && t < 225) { // the marker on the ground, then the light carrying the rider up
-            float grow = Math.min(1f, (t - 120) / 12f), fade = t < 199 ? 1f : 1f - (t - 199) / 26f;
-            float pulse = 0.75f + 0.25f * (float) Math.sin(t * 0.5f);
-            s.ring(px, 1.01f, pz, 0.15f * grow, 0.75f * grow, argb(0x00F2C8, 0.55f * pulse * fade));
-            s.ring(px, 1.012f, pz, 0.75f * grow, 0.82f * grow, argb(0xE8FFF6, 0.9f * fade));
-            if (t >= 150) {
-                float h = Math.min(1f, (t - 150) / 20f) * 3.5f;
-                for (int i = 0; i < 8; i++) {
-                    double a0 = i * Math.PI / 4 + t * 0.03, a1 = a0 + Math.PI / 8;
-                    s.wall(px + 0.6f * (float) Math.cos(a0), pz + 0.6f * (float) Math.sin(a0), px + 0.6f * (float) Math.cos(a1), pz + 0.6f * (float) Math.sin(a1), 1.01f, 1.01f + h, argb(0x00F2C8, 0.45f * fade));
-                }
-            }
-        }
-        s.note(t, 150, 230, "terminal_ride", px, 2.2f, pz, true);
-    });
-
-    public static final GuideScreen.Scene PLOT = scene("plot", () -> new ItemStack(Items.GRASS_BLOCK), 210, new int[] {60, 135}, (s, t) -> {
-        s.plate(GRASS, GRASS, t, 0);
-        s.block(BotwClimb.TERMINAL_BLOCK.get().defaultBlockState(), 2, 1, 1, t, 12);
-        if (t >= 20) outline(s, t, Math.min(1f, (t - 20) / 10f));
-        float px = 2.5f, pz = 3.3f;
-        if (t >= 30) { // the rider comes up out of the ground and lands
-            float u = Math.min(1f, (t - 30) / 22f);
-            float y = u < 0.55f ? -1.8f + 3.6f * (u / 0.55f) - 0.8f * (float) Math.pow(u / 0.55f, 2) : 1f + 1.0f * (float) Math.sin((u - 0.55f) / 0.45f * Math.PI) * (1f - (u - 0.55f) / 0.45f);
-            s.player(px, Math.max(y, -1.8f), pz, FACE_TERMINAL);
-            if (t < 80) s.ring(px, 1.01f, pz, 0.1f, 0.8f, argb(0x00F2C8, 0.5f * (1f - (t - 30) / 50f)));
-        }
-        s.note(t, 60, 128, "plot_island", 0.5f, 1f, 4.5f, false);
-        s.click(t, 135, 2.5f, 1.6f, 1.5f);
-        s.note(t, 140, 205, "plot_return", 2.5f, 1.6f, 1.5f, true);
-    });
-
-
-    /** The altar's two rings on a top at height y, all lit, sized by {@code k}. */
 
     private static final int TABLE_ROWS = 6;
     private static List<ItemStack> table;
@@ -268,42 +221,7 @@ public final class GuideScenes {
     }
 
     public static List<GuideScreen.Scene> all() {
-        return List.of(ALTAR, TERMINAL, PLOT);
-    }
-
-    /** The silver band round the plate's top edge, with green marks drifting round it, as the plot outline is drawn in the world. */
-    private static void outline(GuideScreen s, float t, float a) {
-        float y = 1.003f, w = 0.14f, in = 0.05f, e = 5f;
-        int band = argb(SILVER & 0xFFFFFF, a), inlay = argb(INLAY & 0xFFFFFF, a);
-        s.flat(0, 0, e, w, y, band);
-        s.flat(0, e - w, e, e, y, band);
-        s.flat(0, w, w, e - w, y, band);
-        s.flat(e - w, w, e, e - w, y, band);
-        float m0 = (w - in) / 2, m1 = m0 + in;
-        s.flat(m0, m0, e - m0, m1, y + 0.001f, inlay);
-        s.flat(m0, e - m1, e - m0, e - m0, y + 0.001f, inlay);
-        s.flat(m0, m1, m1, e - m1, y + 0.001f, inlay);
-        s.flat(e - m1, m1, e - m0, e - m1, y + 0.001f, inlay);
-        float per = 4 * (e - w), mark = 0.3f;
-        for (int i = 0; i < 10; i++) { // marks on one loop round the edge
-            float d = ((i * per / 10f) + t * 0.03f) % per;
-            float[] p = along(d, e - w, m0, (m0 + m1) / 2);
-            float h = mark / 2;
-            boolean xSide = p[2] == 0;
-            s.flat(p[0] - (xSide ? h : in / 2), p[1] - (xSide ? in / 2 : h), p[0] + (xSide ? h : in / 2), p[1] + (xSide ? in / 2 : h), y + 0.002f, argb(MARK & 0xFFFFFF, a));
-        }
-    }
-
-    /** A point a distance round the square loop: x, z, and 0 on an x side or 1 on a z side. */
-    private static float[] along(float d, float side, float off, float mid) {
-        float lo = mid, hi = 5f - mid;
-        if (d < side) return new float[] {lo + d / side * (hi - lo), lo, 0};
-        d -= side;
-        if (d < side) return new float[] {hi, lo + d / side * (hi - lo), 1};
-        d -= side;
-        if (d < side) return new float[] {hi - d / side * (hi - lo), hi, 0};
-        d -= side;
-        return new float[] {lo, hi - d / side * (hi - lo), 1};
+        return List.of(ALTAR);
     }
 
     /** The Stamina Bar with {@code points} offered: each upgrade quarter fills smoothly towards its price, in order. */
@@ -323,10 +241,6 @@ public final class GuideScenes {
             if (f > 0.001f) StaminaHud.ring(m, cx, cy, r0, r1, a0, a0 + (a1 - a0) * f, 0x00F25A, 1f);
         }
         StaminaHud.endDraw();
-    }
-
-    private static int argb(int rgb, float a) {
-        return ((int) (255 * Math.max(0f, Math.min(1f, a))) << 24) | rgb;
     }
 
     private interface Draw {

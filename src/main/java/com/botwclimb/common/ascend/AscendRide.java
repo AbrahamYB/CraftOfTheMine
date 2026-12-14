@@ -1,7 +1,7 @@
-package com.botwclimb.common.shrine;
+package com.botwclimb.common.ascend;
 
 import com.botwclimb.BotwClimb;
-import com.botwclimb.network.TerminalRidePayload;
+import com.botwclimb.network.AscendRidePayload;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,95 +19,94 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * The terminal ride, server side: magic mud wraps the player, lifts them up, and at the top (where the clients show nothing but
- * mud and sky) the player is moved to where the trip goes, from which the mud sets them down. Nothing is placed in the world;
- * the mud is drawn by the clients from the phase this class announces.
+ * The ride of an Ascend or a Descend, server side: the player floats up to the ceiling (or sinks into the ground), and while their screen
+ * shows only the void they are moved to the spot {@link Ascend} found, in the same world. Nothing is placed in the world; everything that
+ * is seen is drawn by the clients from the phase this class announces.
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID)
-public final class TerminalRide {
-    /** Ticks the cocoon takes to form and shut (the clients draw the bloom over the same time), the longest rise, the pause at the top, the set-down, and the whole-ride limit. */
+public final class AscendRide {
+    /** Going up: ticks the ribbons take to gather; the longest rise or sinking; the pause in the void; and the whole-ride limit. */
     private static final int GRAB_UP = 44, RISE_MAX = 60, HOLD = 6, TIMEOUT = 400;
-    /** Coming home (all of it a little quicker than going up): ticks before the marker pulls the rider under, held in the void, and on the ground after landing. */
+    /** Descend (all of it a little quicker than going up): ticks before the marker pulls the rider under, held in the void, and on the ground after landing. */
     public static final int GRAB_HOME = 36, HOLD_HOME = 5, LANDED_HOME = 32;
-    /** How high the ride goes before the world changes, in blocks. */
+    /** How high the void's climb and fall are paced for, in blocks (an Ascend itself stays under its ceiling). */
     public static final int RISE_HEIGHT = 60;
-    /** How far a Return ride sinks through the ground before the world changes. */
+    /** How far a Descend sinks through the ground before the rider is moved. */
     public static final int SINK_DEPTH = 16;
     /** Going up: ticks the rider floats up through the ribbons in the world before the climb begins (the clients cut to the void as it ends). */
     public static final int FLOAT_TICKS = 57;
     /** Going up: ticks of the float the rider rises for; then they stop dead, as if they hit something (the rumble and the camera's jolt), and hang until they pass through (the cut). */
     public static final int FLOAT_RISE = 33;
-    /** Going up: ticks the rider is held at the top in the void before the world changes (the void's sound covers about 3.8 s of void). */
+    /** Going up: ticks the rider is held in the void before they are moved (the void's sound covers about 3.8 s of void). */
     public static final int HOLD_UP = HOLD + 14;
     /** The float's speed: FLOAT_SPEED at first, FLOAT_ACCEL more each tick (about 7 blocks in all, through three crossings of the ribbons). */
     public static final double FLOAT_SPEED = 0.02, FLOAT_ACCEL = 0.008;
-    /** Ticks a Return ride waits, wrapped, over the unravelled ground before it starts to sink. */
-    /** Ticks a rider arriving at a plot is held after touching down: they crouch in a ripple, jump, land, and the landing glow plays (TotkRide). */
+    /** Ticks a rider who came up is held after touching down: they crouch in a ripple, jump, land, and the landing glow plays (TotkRide). */
     public static final int ARRIVE = 88; // TotkRide's jump lands 44 ticks in (after the wait); the flames' last flakes are gone 44 ticks later
+    /** Ticks a Descend waits in its marker before it starts to sink. */
     public static final int SINK_DELAY = 11; // long enough for the rider's turn and the arms going up to be seen (at 6 it read as a glitch); 16, then 13, felt too slow
     /** Blocks per tick: the rise starts at START_SPEED, gains ACCEL each tick, and tops out at MAX_SPEED, both ways. */
     public static final double MAX_SPEED = 2.6, START_SPEED = 0.5, ACCEL = 0.32;
     private static final Logger LOG = LogUtils.getLogger();
     private static final int DESCENT_MAX = 120;
-    /** Blocks above the ground at which a Return rider leaves the void and drifts the rest of the way down in the world (TotkRide.land). */
+    /** Blocks above the ground at which a Descend's rider leaves the void and drifts the rest of the way down (TotkRide.land). */
     public static final float HOME_SLOW = 7f; // high enough that they are seen coming down while they turn, not only touching down
-    /** Blocks above the ground a Return rider comes out of the world change: just over HOME_SLOW, so the void lasts about 0.9 s, as in the recording of its sound. */
+    /** Blocks above the ground a Descend's rider is moved to: just over HOME_SLOW, so the void lasts about 0.9 s, as in the recording of its sound. */
     private static final double HOME_DROP = 9.5;
-    /** Ticks the drop home waits at most for the rider's game to load the world (a client without the mod never says). */
+    /** Ticks a Descend's drop waits at most for the rider's game to show the spot (a client without the mod never says). */
     private static final int LOAD_WAIT = 60;
-    private static final String RIDING_TAG = BotwClimb.MOD_ID + ":terminal_ride";
+    private static final String RIDING_TAG = BotwClimb.MOD_ID + ":ascend_ride";
     private static final Map<UUID, Ride> RIDES = new HashMap<>();
 
     private static final class Ride {
-        final int target;
-        /** Returning from a plot: the ground opens and the cocoon goes straight down, where every other ride goes up. */
+        /** A Descend: the rider sinks through the ground; an Ascend floats up. */
         final boolean sink;
-        /** The ground the rider comes down to; the start of the ride until the trip has moved them. */
+        /** The ground the rider comes down to; the start of the ride until they have been moved. */
         double x, y, z;
         int phase = 1, t, phaseT;
-        /** Coming home: the rider's game has loaded the world they were moved to; until then (at most LOAD_WAIT ticks) the drop waits at the top, or a slow load would hide most of it. */
+        /** Descend: the rider's game shows the spot they were moved to; until then (at most LOAD_WAIT ticks) the drop waits at the top, or a slow load would hide most of it. */
         boolean loaded;
         int waited;
-        /** Ascend and Descend: the ride ends at this spot in the same world (feet x, y, z) instead of a plot, dropping from at most {@code room} blocks above it. */
-        double[] spot;
-        double room;
-        /** Ascend: the float's speed is scaled by this so the head meets the ceiling when a ride to a plot stops dead (the rumble and the camera's jolt). */
-        double floatScale = 1;
+        /** Where the ride ends (feet x, y, z); a Descend drops onto it from at most {@code room} blocks above. */
+        final double[] spot;
+        final double room;
+        /** Ascend: the float's speed is scaled by this so the head meets the ceiling at the rumble and the camera's jolt. */
+        final double floatScale;
 
-        Ride(int target, ServerPlayer p) {
-            this.target = target;
-            this.sink = target == PlotTravel.RETURN; // the plots are up in the sky: Return goes down, every other ride up
+        Ride(ServerPlayer p, boolean sink, double[] spot, double room, double floatScale) {
+            this.sink = sink;
+            this.spot = spot;
+            this.room = room;
+            this.floatScale = floatScale;
             x = p.getX();
             y = p.getY();
             z = p.getZ();
         }
     }
 
-    private TerminalRide() {}
+    private AscendRide() {}
 
-    /** The rider's game says it has loaded the world with this key (hashed); only the world they are in now counts, so an old message cannot start the drop early. */
-    public static void loaded(ServerPlayer p, int dimension) {
+    /** The rider's game says it shows the spot they were moved to. */
+    public static void loaded(ServerPlayer p) {
         Ride r = RIDES.get(p.getUUID());
-        if (r != null && r.phase == 4 && dimension == p.level().dimension().toString().hashCode()) r.loaded = true;
+        if (r != null && r.phase == 4) r.loaded = true;
     }
 
     public static boolean isRiding(ServerPlayer p) {
         return RIDES.containsKey(p.getUUID());
     }
 
-    /** @param target {@link PlotTravel#OWN}, {@link PlotTravel#VISIT} or {@link PlotTravel#RETURN} */
-    public static void start(ServerPlayer p, int target) {
-        start(p, target, null, 0);
-    }
-
     /**
-     * Ascend (up, the ride to a plot) or Descend (down, the ride home), the same ride in every beat, ending at {@code spot} in this world:
-     * the rider comes down onto it from as high as the ride would (at most {@code room} blocks of open air above it).
+     * Starts an Ascend, or ({@code down}) a Descend, that ends at x, y, z in this world. {@code room}: the blocks of open air above that spot,
+     * which a Descend comes down through; {@code headroom}: the blocks between an Ascend's head and its ceiling.
      */
-    public static void startTo(ServerPlayer p, boolean down, double x, double y, double z, double room, double headroom) {
-        start(p, down ? PlotTravel.RETURN : PlotTravel.OWN, new double[] {x, y, z}, room);
-        Ride r = RIDES.get(p.getUUID());
-        if (r != null) r.floatScale = headroom / FLOAT_HEIGHT;
+    public static void start(ServerPlayer p, boolean down, double x, double y, double z, double room, double headroom) {
+        if (isRiding(p)) return;
+        Ride r = new Ride(p, down, new double[] {x, y, z}, room, headroom / FLOAT_HEIGHT);
+        RIDES.put(p.getUUID(), r);
+        p.setNoGravity(true);
+        p.getPersistentData().putBoolean(RIDING_TAG, true); // no gravity is saved with the player, so a ride cut short must be undone on the next login
+        send(p, r);
     }
 
     /** Ticks an Ascend's float takes to bring the head to the ceiling. */
@@ -120,7 +119,7 @@ public final class TerminalRide {
         FLOAT_HEIGHT = h;
     }
 
-    /** Ticks of the climb (after the float) a ride up takes to rise RISE_HEIGHT: an Ascend, held under its ceiling, keeps to it so its void lasts as long. */
+    /** Ticks a climb of RISE_HEIGHT would take after the float: an Ascend, held under its ceiling, stays in the void that long. */
     private static final int CLIMB_TICKS;
     static {
         int t = 0;
@@ -129,8 +128,7 @@ public final class TerminalRide {
     }
 
     /**
-     * Ticks a ride to a plot takes to come down its RISE_HEIGHT, unseen in the void. An Ascend is put on the ground right away but waits as
-     * long there, still in the void: the void's sound is made for that length, and would otherwise run on into the crouch.
+     * Ticks a fall of RISE_HEIGHT would take. An Ascend is put on the ground right away but waits that long there, still in the void: the void's sound is made for that length, and would otherwise run on into the crouch.
      */
     public static final int DROP_TICKS;
     static {
@@ -139,22 +137,14 @@ public final class TerminalRide {
         DROP_TICKS = t;
     }
 
-    private static void start(ServerPlayer p, int target, double[] spot, double room) {
-        if (isRiding(p)) return;
-        Ride r = new Ride(target, p);
-        r.spot = spot;
-        r.room = room;
-        RIDES.put(p.getUUID(), r);
-        p.setNoGravity(true);
-        p.getPersistentData().putBoolean(RIDING_TAG, true); // no gravity is saved with the player, so a ride cut short must be undone on the next login
-        send(p, r);
-    }
-
     @SubscribeEvent
     public static void onTick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer p)) return;
         Ride r = RIDES.get(p.getUUID());
-        if (r == null) return;
+        if (r == null) {
+            Ascend.tick(p);
+            return;
+        }
         r.t++;
         r.phaseT++;
         p.fallDistance = 0;
@@ -171,15 +161,12 @@ public final class TerminalRide {
                     double sunk = r.y - p.getY();
                     if (sunk >= SINK_DEPTH || r.phaseT >= RISE_MAX + SINK_DELAY || r.phaseT > 6 + SINK_DELAY && sunk < 0.5 * (r.phaseT - SINK_DELAY)) next(p, r, 3);
                 } else {
-                    int climb = r.phaseT - FLOAT_TICKS; // first the rider only floats up a little (the clients cut to the void as that ends), then climbs
-                    double risen = p.getY() - r.y;
-                    double v = climb <= 0 ? (r.phaseT <= FLOAT_RISE ? FLOAT_SPEED + FLOAT_ACCEL * r.phaseT : 0.0) : Math.min(MAX_SPEED, START_SPEED + ACCEL * climb);
-                    if (r.spot != null && climb <= 0) // an Ascend: quicker or slower, so the head meets the ceiling at the rumble; then pressed lightly against it, in case a late packet left it short
-                        v = r.phaseT <= HIT_TICKS ? v * r.floatScale : 0.1;
+                    int climb = r.phaseT - FLOAT_TICKS; // first the rider floats up to the ceiling (the clients cut to the void as that ends), then is held against it as long as the climb in the void lasts
+                    double v = climb > 0 ? Math.min(MAX_SPEED, START_SPEED + ACCEL * climb)
+                            : r.phaseT <= HIT_TICKS ? (FLOAT_SPEED + FLOAT_ACCEL * r.phaseT) * r.floatScale // quicker or slower, so the head meets the ceiling at the rumble
+                            : 0.1; // then pressed lightly against it, in case a late packet left it short
                     lift(p, v);
-                    boolean stuck = climb > 6 && risen < 0.5 * climb; // a ceiling stops the rise
-                    if (r.spot != null) stuck = climb >= CLIMB_TICKS; // an Ascend is under its ceiling: it stays in the void as long as a ride to a plot climbs
-                    if (risen >= RISE_HEIGHT || climb >= RISE_MAX || stuck) next(p, r, 3);
+                    if (climb >= CLIMB_TICKS || p.getY() - r.y >= RISE_HEIGHT) next(p, r, 3);
                 }
             }
             case 3 -> {
@@ -191,15 +178,15 @@ public final class TerminalRide {
             }
             case 4 -> {
                 if (r.sink && !r.loaded && r.waited++ < LOAD_WAIT) { hold(p); r.phaseT = 0; break; }
-                if (r.spot != null && !r.sink) { // an Ascend is already on the ground
+                if (!r.sink) { // an Ascend is already on the ground
                     hold(p);
                     if (r.phaseT >= DROP_TICKS) next(p, r, 5);
                     break;
                 }
                 double remaining = p.getY() - r.y;
                 double rem = Math.max(remaining, 0);
-                // fast from high up, gentle for the last few blocks; coming home the descent is a quarter shorter, and its last blocks (seen in the world, out of the void) drift down, quick enough that the rider turns about 5/8 as many times as on the way down through the void's longer fall
-                lift(p, -Math.min(rem, r.sink && rem < HOME_SLOW ? 0.123 + 0.16 * rem : Math.min(MAX_SPEED, (0.3 + 0.2 * rem) * (r.sink ? 1.57 : 1.0)))); // never past the floor, so it ends on it without a jump
+                // fast from high up, then its last blocks (seen in the world, out of the void) drift down, slowly enough to see the rider turn
+                lift(p, -Math.min(rem, rem < HOME_SLOW ? 0.123 + 0.16 * rem : Math.min(MAX_SPEED, (0.3 + 0.2 * rem) * 1.57))); // never past the floor, so it ends on it without a jump
                 if (remaining <= 0.02 || p.onGround() && r.phaseT > 5 || r.phaseT >= DESCENT_MAX) { // never leave the rider hanging
                     p.teleportTo(r.x, r.y, r.z);
                     next(p, r, 5);
@@ -207,45 +194,20 @@ public final class TerminalRide {
             }
             case 5 -> {
                 hold(p);
-                if (r.phaseT >= (r.sink ? LANDED_HOME : ARRIVE)) end(p, r); // coming home the turn stops first (TotkRide.SPIN_STOP), then the landing plays (and its strands fade)
+                if (r.phaseT >= (r.sink ? LANDED_HOME : ARRIVE)) end(p, r); // after a Descend the turn stops first (TotkRide.SPIN_STOP), then the landing plays (and its strands fade)
             }
         }
         if (RIDES.containsKey(p.getUUID()) && r.t > TIMEOUT) end(p, r);
     }
 
-    /**
-     * The hidden move. The rider is put the same height above the destination's ground as they are above the ground here, so the
-     * mud simply carries on down. If there is no such place the ride comes back down where it began.
-     */
+    /** The hidden move: an Ascend appears on top of the ceiling itself, crouching (the arrival begins with the crouch); a Descend comes down out of the void onto the ground it left. */
     private static void travel(ServerPlayer p, Ride r) {
-        if (r.spot != null) { // Ascend / Descend: the same world, the spot worked out when it began
-            // Descend comes down out of the void onto the ground it left; Ascend appears on top of the ceiling itself, crouching (the arrival
-            // begins with the crouch), not dropped from RISE_HEIGHT blocks up
-            double rise = r.sink ? Math.min(r.room, HOME_DROP) : 0;
-            r.loaded = false;
-            r.waited = 0;
-            r.x = r.spot[0];
-            r.y = r.spot[1];
-            r.z = r.spot[2];
-            p.teleportTo(r.x, r.y + rise, r.z);
-            p.noPhysics = false;
-            hold(p);
-            return;
-        }
-        PlotTravel.Arrival a = PlotTravel.arrival(p, r.target, r.sink ? HOME_DROP : p.getY() - r.y); // both ways the rider comes down out of the sky
-        if (a == null) {
-            LOG.warn("Terminal ride of {} has nowhere to go (target {}); it comes back down here", p.getName().getString(), r.target);
-            return;
-        }
         r.loaded = false;
         r.waited = 0;
-        r.x = a.x();
-        r.y = a.y();
-        r.z = a.z();
-        if (a.level() != p.level()) { // players watching from the world the rider leaves must not keep drawing mud on nobody
-            com.botwclimb.common.Net.toWatchers(p, new TerminalRidePayload(p.getId(), 0, (float) r.y, r.sink ? 1 : 0), false);
-        }
-        com.botwclimb.common.Compat.teleport(p, a.level(), a.x(), a.y() + a.rise(), a.z(), p.getYRot(), p.getXRot()); // the rider keeps facing the way they faced, not a fixed direction of the world
+        r.x = r.spot[0];
+        r.y = r.spot[1];
+        r.z = r.spot[2];
+        p.teleportTo(r.x, r.y + (r.sink ? Math.min(r.room, HOME_DROP) : 0), r.z);
         p.noPhysics = false;
         hold(p);
     }
@@ -256,7 +218,7 @@ public final class TerminalRide {
      * the marker existed) is freed too.
      */
     /**
-     * The rider sinks through solid ground on a Return and is held inside it while the world changes, and Player.tick() clears
+     * The rider sinks through solid ground on a Descend and is held inside it for a moment, and Player.tick() clears
      * the no-clip flag at the start of every tick, so the game would count the rider as stuck in a wall and hurt them (a rider with
      * little health died of it). Nothing of the ride is meant to hurt: no wall damage, and no fall damage at the end.
      */
@@ -309,12 +271,12 @@ public final class TerminalRide {
     private static void next(ServerPlayer p, Ride r, int phase) {
         r.phase = phase;
         r.phaseT = 0;
-        LOG.info("Terminal ride of {}: phase {} at y={} (ground y={}, tick {})", p.getName().getString(), phase, p.getY(), r.y, r.t);
+        LOG.info("Ascend ride of {}: phase {} at y={} (ground y={}, tick {})", p.getName().getString(), phase, p.getY(), r.y, r.t);
         send(p, r);
     }
 
     private static void end(ServerPlayer p, Ride r) {
-        LOG.info("Terminal ride of {} ended at tick {}", p.getName().getString(), r.t);
+        LOG.info("Ascend ride of {} ended at tick {}", p.getName().getString(), r.t);
         RIDES.remove(p.getUUID());
         p.getPersistentData().remove(RIDING_TAG);
         p.setNoGravity(false);
@@ -322,7 +284,7 @@ public final class TerminalRide {
         p.setDeltaMovement(0, 0, 0);
         p.hurtMarked = true;
         setDown(p);
-        com.botwclimb.common.Net.toWatchers(p, new TerminalRidePayload(p.getId(), 0, (float) r.y, r.sink ? 1 : 0), true);
+        com.botwclimb.common.Net.toWatchers(p, new AscendRidePayload(p.getId(), 0, (float) r.y, r.sink ? 1 : 0), true);
     }
 
     /** A rider whose ride was cut short in the air (timeout, logout, crash) is put on the ground below, so letting go never means a long fall. */
@@ -344,6 +306,6 @@ public final class TerminalRide {
     }
 
     private static void send(ServerPlayer p, Ride r) {
-        com.botwclimb.common.Net.toWatchers(p, new TerminalRidePayload(p.getId(), r.phase, (float) r.y, (r.sink ? 1 : 0) | (r.spot != null ? TerminalRidePayload.ASCEND : 0)), true);
+        com.botwclimb.common.Net.toWatchers(p, new AscendRidePayload(p.getId(), r.phase, (float) r.y, r.sink ? 1 : 0), true);
     }
 }

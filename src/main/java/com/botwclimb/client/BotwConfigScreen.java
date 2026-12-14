@@ -4,37 +4,33 @@ import com.botwclimb.client.altar.AltarScreen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The mod's settings, in the look of the altar and terminal screens: one dark panel, rows of a name on the left and its control on
- * the right (a switch, a value that cycles, or a slider), a line under the panel saying what the row under the pointer does.
+ * The mod's settings, in the look of the altar screen: one dark panel, rows of a name on the left and its control on
+ * the right (a switch), a line under the panel saying what the row under the pointer does.
  * Every change is applied and saved at once; Done only closes. All the rows are listed in {@link #buildRows()}, so adding a
  * setting is one line there plus its entry in ClientConfig and en_us.json.
  */
 public class BotwConfigScreen extends Screen {
-    /** Panel width, its side padding, row and heading heights, space for the title and for the buttons, the controls' width, and how far in from a row's edge they sit. */
-    private static final int W = 320, PAD = 16, ROW_H = 22, HEAD_H = 18, TITLE_H = 30, HELP_H = 24, FOOT_H = 40, CONTROL_W = 132, INSET = 8, TRACK_GAP = 42;
+    /** Panel width, its side padding, row and heading heights, space for the title and for the buttons, and how far in from a row's edge the controls sit. */
+    private static final int W = 320, PAD = 16, ROW_H = 22, HEAD_H = 18, TITLE_H = 30, HELP_H = 24, FOOT_H = 40, INSET = 8;
     private static final int PANEL = 0xFF090B0E, BORDER = 0xFF171B21, CARD = 0xFF0F1216, CARD_BORDER = 0xFF242A32, CARD_HOVER = 0xFF3A424D;
     private static final int TEXT = 0xFFD2D8E0, MUTED = 0xFF7D8694, BRIGHT = 0xFFEDF1F6, GREEN = 0xFF00F25A, GREY = 0xFF1A1E24;
     private static final int BUTTON = 0xFF087F3C, BUTTON_HOVER = 0xFF0E9A47, BUTTON_QUIET = 0xFF1B2028;
 
     /** One line of the panel: a section heading, or a setting. */
-    private sealed interface Row permits Heading, Toggle, Slider {}
+    private sealed interface Row permits Heading, Toggle {}
 
     private record Heading(String key) implements Row {}
 
     private record Toggle(String key, ModConfigSpec.BooleanValue value) implements Row {}
 
-    private record Slider(String key, ModConfigSpec.IntValue value, int min, int max) implements Row {}
-
     private final Screen parent;
     private final List<Row> rows = new ArrayList<>();
-    private Slider dragging;
 
     public BotwConfigScreen(Screen parent) {
         super(Component.translatable("gui.botwclimb.config.title"));
@@ -44,13 +40,8 @@ public class BotwConfigScreen extends Screen {
 
     /** The whole menu, top to bottom. */
     private void buildRows() {
-        rows.add(new Heading("ride"));
-        rows.add(new Slider("motion_blur", ClientConfig.motionBlurValue(), 0, 100));
         rows.add(new Heading("glider"));
         rows.add(new Toggle("glider_camera", ClientConfig.gliderCameraValue()));
-        rows.add(new Heading("plots"));
-        rows.add(new Toggle("plot_outline", ClientConfig.plotOutlineValue()));
-        rows.add(new Toggle("outline_motion", ClientConfig.outlineMotionValue()));
     }
 
     // ---- layout: everything hangs off the panel's top-left, nothing is placed by eye
@@ -78,10 +69,6 @@ public class BotwConfigScreen extends Screen {
     /** Where every control ends: all of them share this right edge, one inset inside their row. */
     private int controlRight() {
         return left() + W - PAD - INSET;
-    }
-
-    private int controlX() {
-        return controlRight() - CONTROL_W;
     }
 
     private int footY() {
@@ -130,23 +117,12 @@ public class BotwConfigScreen extends Screen {
                     g.fill(sx, sy, sx + 24, sy + 10, on ? GREEN : GREY);
                     g.fill(on ? sx + 14 : sx + 2, sy + 2, on ? sx + 22 : sx + 10, sy + 8, on ? BRIGHT : MUTED);
                 }
-                case Slider s -> {
-                    rowBase(g, i, ry, hovered, s.key());
-                    int tx = controlX(), tw = CONTROL_W - TRACK_GAP, ty = ry + ROW_H / 2 - 1;
-                    float f = (s.value().get() - s.min()) / (float) (s.max() - s.min());
-                    g.fill(tx, ty, tx + tw, ty + 2, GREY);
-                    g.fill(tx, ty, tx + (int) (tw * f), ty + 2, GREEN);
-                    int kx = tx + (int) (tw * f);
-                    g.fill(kx - 2, ty - 4, kx + 2, ty + 6, dragging == s || hovered == i ? BRIGHT : TEXT);
-                    g.drawString(font, s.value().get() + "%", controlRight() - font.width(s.value().get() + "%"), ry + (ROW_H - 8) / 2, TEXT, false);
-                }
             }
         }
         // what the row under the pointer does
         if (hovered >= 0) {
             String key = switch (rows.get(hovered)) {
                 case Toggle t -> t.key();
-                case Slider s -> s.key();
                 default -> null;
             };
             if (key != null) { // wrapped to the panel, centred in the space above the buttons
@@ -201,60 +177,8 @@ public class BotwConfigScreen extends Screen {
         *///?} else {
         return super.mouseClicked(mx, my, button);
         //?}
-        switch (rows.get(i)) {
-            case Toggle t -> ClientConfig.set(t.value(), !t.value().get());
-            case Slider s -> {
-                dragging = s;
-                drag(s, mx);
-            }
-            default -> { }
-        }
+        if (rows.get(i) instanceof Toggle t) ClientConfig.set(t.value(), !t.value().get());
         return true;
-    }
-
-    //? if >=1.21.9 {
-    /*@Override
-    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
-        return mouseDragged(event.x(), event.y(), event.button(), dx, dy);
-    }
-    *///?}
-
-    //? if <1.21.9
-    @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (dragging != null) {
-            drag(dragging, mx);
-            return true;
-        }
-        //? if >=1.21.9 {
-        /*return super.mouseDragged(new net.minecraft.client.input.MouseButtonEvent(mx, my, new net.minecraft.client.input.MouseButtonInfo(button, 0)), dx, dy);
-        *///?} else {
-        return super.mouseDragged(mx, my, button, dx, dy);
-        //?}
-    }
-
-    //? if >=1.21.9 {
-    /*@Override
-    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
-        return mouseReleased(event.x(), event.y(), event.button());
-    }
-    *///?}
-
-    //? if <1.21.9
-    @Override
-    public boolean mouseReleased(double mx, double my, int button) {
-        dragging = null;
-        //? if >=1.21.9 {
-        /*return super.mouseReleased(new net.minecraft.client.input.MouseButtonEvent(mx, my, new net.minecraft.client.input.MouseButtonInfo(button, 0)));
-        *///?} else {
-        return super.mouseReleased(mx, my, button);
-        //?}
-    }
-
-    private void drag(Slider s, double mx) {
-        float f = Mth.clamp((float) (mx - controlX()) / (CONTROL_W - TRACK_GAP), 0f, 1f);
-        int v = s.min() + Math.round(f * (s.max() - s.min()));
-        if (v != s.value().get()) ClientConfig.set(s.value(), v);
     }
 
     @Override

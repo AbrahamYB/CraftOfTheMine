@@ -30,17 +30,17 @@ public abstract class PlayerModelMixin {
                                 float netHeadYaw, float headPitch, CallbackInfo ci) {
         if (!(entity instanceof AbstractClientPlayer p)) return;
         // ageInTicks = tickCount + partialTick; first-person hand rendering passes 0, which we must not pose.
-        boolean hud = com.botwclimb.client.shrine.totk.TotkRide.drawingHud();
+        boolean hud = com.botwclimb.client.ascend.TotkRide.drawingHud();
         //?}
         float pt = ageInTicks - p.tickCount;
         if (pt < 0f || pt > 1.001f) return;
-        com.botwclimb.client.shrine.totk.TotkRide.unpose((PlayerModel) (Object) this);
+        com.botwclimb.client.ascend.TotkRide.unpose((PlayerModel) (Object) this);
         if (p.hasData(BotwClimb.CLIMB)) {
             ClimbAnimator.apply((PlayerModel) (Object) this, p.getData(BotwClimb.CLIMB), pt, netHeadYaw);
         }
         if (p.hasData(BotwClimb.PARAGLIDER)) {
             ParagliderAnimator.apply((PlayerModel) (Object) this, p.getData(BotwClimb.PARAGLIDER), pt, ageInTicks, netHeadYaw);
         }
-        com.botwclimb.client.shrine.totk.TotkRide.pose((PlayerModel) (Object) this, p, pt, hud);
+        com.botwclimb.client.ascend.TotkRide.pose((PlayerModel) (Object) this, p, pt, hud);
     }
 }

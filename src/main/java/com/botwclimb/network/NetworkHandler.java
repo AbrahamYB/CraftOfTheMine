@@ -67,7 +67,7 @@ public final class NetworkHandler {
             if (ctx.player() instanceof ServerPlayer sp) BulletFall.apply(sp, p.on());
         });
         r.playToServer(RideLoadedPayload.TYPE, RideLoadedPayload.CODEC, (p, ctx) -> {
-            if (ctx.player() instanceof ServerPlayer sp) ctx.enqueueWork(() -> com.botwclimb.common.shrine.TerminalRide.loaded(sp, p.dimension()));
+            if (ctx.player() instanceof ServerPlayer sp) ctx.enqueueWork(() -> com.botwclimb.common.ascend.AscendRide.loaded(sp));
         });
         r.playToServer(AltarOfferPayload.TYPE, AltarOfferPayload.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) com.botwclimb.common.altar.AltarServer.handle(sp, p);
@@ -75,15 +75,10 @@ public final class NetworkHandler {
         r.playToClient(AltarResultPayload.TYPE, AltarResultPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.botwclimb.client.altar.AltarClient.onResult(p)));
         r.playToClient(ParagliderStatePayload.TYPE, ParagliderStatePayload.CODEC, NetworkHandler::onGlideState);
-        r.playToClient(TerminalRidePayload.TYPE, TerminalRidePayload.CODEC,
-                (p, ctx) -> ctx.enqueueWork(() -> com.botwclimb.client.shrine.MudHandClient.onState(p)));
-        r.playToClient(TerminalOpenPayload.TYPE, TerminalOpenPayload.CODEC,
-                (p, ctx) -> ctx.enqueueWork(() -> com.botwclimb.client.shrine.TerminalClient.open(p)));
+        r.playToClient(AscendRidePayload.TYPE, AscendRidePayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> com.botwclimb.client.ascend.RideClient.onState(p)));
         r.playToServer(AscendPayload.TYPE, AscendPayload.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) ctx.enqueueWork(() -> com.botwclimb.common.ascend.Ascend.request(sp));
-        });
-        r.playToServer(TerminalActionPayload.TYPE, TerminalActionPayload.CODEC, (p, ctx) -> {
-            if (ctx.player() instanceof ServerPlayer sp) com.botwclimb.common.shrine.PlotTravel.handle(sp, p);
         });
     }
 
