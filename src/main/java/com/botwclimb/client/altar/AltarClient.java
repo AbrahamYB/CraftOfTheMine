@@ -22,6 +22,7 @@ public final class AltarClient {
         var me = Minecraft.getInstance().player;
         if (!result.ok() && "maxed".equals(result.reason()) && me != null)
             me.setData(BotwClimb.STAMINA_UPGRADES, com.botwclimb.common.climb.ClimbConstants.STAMINA_MAX_UPGRADES);
+        if (result.ok() && "ascend".equals(result.reason()) && me != null) me.setData(BotwClimb.ASCEND_LEARNED, true);
         if (Minecraft.getInstance().screen instanceof AltarScreen screen) screen.onResult(result);
     }
 

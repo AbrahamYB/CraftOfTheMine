@@ -25,8 +25,7 @@ public final class AltarServer {
     private AltarServer() {}
 
     public static void handle(ServerPlayer p, AltarOfferPayload offer) {
-        if (!p.isAlive() || p.distanceToSqr(Vec3.atCenterOf(offer.pos())) > REACH_SQ
-                || !(p.level().getBlockState(offer.pos()).getBlock() instanceof StaminaAltarBlock)) return;
+        if (!atAltar(p, offer.pos())) return;
         int upgrades = Mth.clamp(p.getData(BotwClimb.STAMINA_UPGRADES), 0, ClimbConstants.STAMINA_MAX_UPGRADES);
         float credit = p.getData(BotwClimb.ALTAR_CREDIT);
         if (!(credit >= 0f) || !Float.isFinite(credit)) credit = 0f; // NaN from a damaged save would be a free upgrade
@@ -61,6 +60,33 @@ public final class AltarServer {
         inv.setChanged();
         p.containerMenu.broadcastChanges();
         reply(p, true, "");
+    }
+
+    private static boolean atAltar(ServerPlayer p, net.minecraft.core.BlockPos pos) {
+        return p.isAlive() && p.distanceToSqr(Vec3.atCenterOf(pos)) <= REACH_SQ && p.level().getBlockState(pos).getBlock() instanceof StaminaAltarBlock;
+    }
+
+    /** What the altar takes to teach Ascend: one of these. */
+    public static final Item ASCEND_OFFERING = net.minecraft.world.item.Items.ECHO_SHARD;
+
+    /** The altar's Ascend page: one Echo Shard from the inventory, and the player knows Ascend for good. */
+    public static void learn(ServerPlayer p, net.minecraft.core.BlockPos pos) {
+        if (!atAltar(p, pos) || p.getData(BotwClimb.ASCEND_LEARNED)) return;
+        if (teach(p)) reply(p, true, "ascend");
+        else reply(p, false, "no_shard");
+    }
+
+    /** Takes the shard and teaches; false (and nothing changed) without one. */
+    public static boolean teach(ServerPlayer p) {
+        for (ItemStack s : com.botwclimb.common.Compat.items(p.getInventory())) {
+            if (!s.is(ASCEND_OFFERING)) continue;
+            s.shrink(1);
+            p.setData(BotwClimb.ASCEND_LEARNED, true);
+            p.getInventory().setChanged();
+            p.containerMenu.broadcastChanges();
+            return true;
+        }
+        return false;
     }
 
     /** At the last upgrade, what credit is left is paid back as an item of the player's choosing from the valuables list. */

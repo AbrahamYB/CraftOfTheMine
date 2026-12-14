@@ -29,10 +29,11 @@ import java.util.Locale;
  * The stamina altar screen. Nothing physically moves: you pick items from your inventory into nine offering slots (click
  * an empty slot to open a scrolling list of what you can offer), see the total against the price, and the server takes
  * the items when you confirm. Click a filled slot to take an item back out of the offer. At the last upgrade the same
- * screen lets you take leftover credit back as an item of your choice.
+ * screen lets you take leftover credit back as an item of your choice. A second page, Ascend, has one slot that wants an
+ * Echo Shard: offering it teaches the ability.
  */
 public class AltarScreen extends Screen {
-    private static final int W = 190, H = 224, GRID_Y = 116, SLOT = 22, GAP = 2, REFUND_Y = 128; // H is the height while upgrades are left; a finished altar needs far less
+    private static final int W = 190, H = 224, GRID_Y = 116, SLOT = 22, GAP = 2, REFUND_Y = 128, MIN_H = 176; // H is the height while upgrades are left; a finished altar needs far less
     // a darker tone than before; the vignette at the panel's edges is drawn in vignette()
     private static final int TEXT = 0xFFD2D8E0, MUTED = 0xFF7D8694, BRIGHT = 0xFFEDF1F6, GREEN = 0xFF00F25A, GREY = com.botwclimb.client.GlassUi.QUIET, AMBER = 0xFFFFD34D, DANGER = 0xFFFF6B5B;
     private static final int ROW_H = 16, ROWS = 5, PW = 170, PH = 16 + ROWS * ROW_H + 4;
@@ -47,6 +48,9 @@ public class AltarScreen extends Screen {
     private float pickerPivotX, pickerPivotY; // the slot it grew out of
     private int refundScroll;
     private String message = "";
+    private boolean ascendPage;
+    private boolean shardPlaced;    // an Echo Shard sits in the Ascend page's slot
+    private long learnedAt = -1;    // when it was learned just now, for the rings closing and the lesson that follows
 
     /** One offering slot: which inventory slot, how many, what one is worth. */
     private record AltarOffer(int invSlot, int count, float unit, ItemStack icon) {}
@@ -65,7 +69,12 @@ public class AltarScreen extends Screen {
     }
 
     public void onResult(AltarResultPayload r) {
-        if (r.ok()) {
+        if (r.ok() && r.reason().equals("ascend")) {
+            shardPlaced = false;
+            message = "";
+            learnedAt = net.minecraft.Util.getMillis();
+            Minecraft.getInstance().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(BotwClimb.SOUND_RIDE_ARRIVE_RIDER.get(), 1f));
+        } else if (r.ok()) {
             java.util.Arrays.fill(offer, null);
             pickerFor = -1;
             message = "";
@@ -124,12 +133,13 @@ public class AltarScreen extends Screen {
 
     /** The whole panel: while upgrades are left it holds the nine slots; when everything is bought it shrinks to what is left to show. */
     private int panelHeight() {
+        if (ascendPage) return Math.max(MIN_H, maxed() ? 0 : H);
         if (!maxed()) return H;
         return credit() > 0.01f ? 176 : 106; // with leftover credit the refund list is shown too
     }
 
     private int top() {
-        return (height - panelHeight()) / 2;
+        return (height - Math.max(MIN_H, panelHeight())) / 2; // the same for both pages, so the tabs stay put
     }
 
     private int slotX(int i) {
@@ -171,12 +181,14 @@ public class AltarScreen extends Screen {
         int ph = panelHeight();
         com.botwclimb.client.GlassUi.panel(g, x, y, W, ph);
         int u = upgrades();
-        if (maxed()) { // a finished altar says only that, centred
-            g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.maxed"), x + W / 2, y + 10, GREEN);
-        } else g.drawString(font, title, x + 12, y + 10, BRIGHT, false);
+        drawTabs(g, mx, my);
+        if (ascendPage) {
+            drawAscend(g, mx, my);
+            return;
+        }
         String right = maxed() ? Component.translatable("gui.botwclimb.altar.maxed").getString()
                 : Component.translatable("gui.botwclimb.altar.upgrade", u + 1, ClimbConstants.STAMINA_MAX_UPGRADES).getString();
-        if (!maxed()) g.drawString(font, right, x + W - 12 - font.width(right), y + 10, MUTED, false); // (a finished altar already said it, centred)
+        g.drawString(font, right, x + W - 12 - font.width(right), y + 10, maxed() ? GREEN : MUTED, false);
 
         drawSlots(g, mx, my);
         drawSummary(g);
@@ -186,6 +198,142 @@ public class AltarScreen extends Screen {
         if (pickerFor >= 0) drawPicker(g, mx, my);
         else if (maxed() && credit() > 0.01f) drawRefund(g, mx, my);
         drawSlotTooltip(g, mx, my);
+    }
+
+    // ------------------------------------------------------------------ the pages and the Ascend page
+
+    private boolean learned() {
+        return me().getData(BotwClimb.ASCEND_LEARNED);
+    }
+
+    private Component tab(int i) {
+        return Component.translatable(i == 0 ? "gui.botwclimb.altar.tab.stamina" : "gui.botwclimb.altar.tab.ascend");
+    }
+
+    private int tabX(int i) {
+        return left() + 12 + (i == 0 ? 0 : font.width(tab(0)) + 9);
+    }
+
+    private boolean overTab(double mx, double my, int i) {
+        return over(mx, my, tabX(i) - 4, top() + 6, font.width(tab(i)) + 8, 17);
+    }
+
+    /** A slow pulse, 0 to 1: what still waits for an offering. */
+    private static float pulse() {
+        return 0.5f + 0.5f * (float) Math.sin(net.minecraft.Util.getMillis() / 450.0);
+    }
+
+    private void drawTabs(GuiGraphics g, int mx, int my) {
+        for (int i = 0; i < 2; i++) {
+            boolean on = (i == 1) == ascendPage;
+            int tx = tabX(i), w = font.width(tab(i)), y = top() + 10;
+            g.drawString(font, tab(i), tx, y, on ? BRIGHT : overTab(mx, my, i) ? TEXT : MUTED, false);
+            if (on) g.fill(tx, y + 10, tx + w, y + 11, GREEN);
+            else if (i == 1 && !learned()) g.fill(tx + w + 2, y, tx + w + 5, y + 3, fade(GREEN, 0.35f + 0.65f * pulse())); // something to learn here
+        }
+    }
+
+    private int ringY() {
+        return top() + 66 + (panelHeight() - MIN_H) / 3;
+    }
+
+    private boolean overShardSlot(double mx, double my) {
+        return over(mx, my, left() + W / 2 - SLOT / 2, ringY() - SLOT / 2, SLOT, SLOT);
+    }
+
+    private boolean overHelp(double mx, double my) {
+        return over(mx, my, left() + W - 26, top() + 7, 14, 14);
+    }
+
+    private boolean hasShard() {
+        for (ItemStack s : com.botwclimb.common.Compat.items(me().getInventory())) if (s.is(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING)) return true;
+        return false;
+    }
+
+    /** One glowing slot that wants an Echo Shard; once learned, the rings are closed and it says how to use it. */
+    private void drawAscend(GuiGraphics g, int mx, int my) {
+        boolean known = learned();
+        if (shardPlaced && !hasShard()) shardPlaced = false;
+        int cx = left() + W / 2, cy = ringY(), x = left();
+        ItemStack shard = new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING);
+        float since = learnedAt < 0 ? 10f : (net.minecraft.Util.getMillis() - learnedAt) / 1000f;
+        float closed = known ? Mth.clamp(since / 0.9f, 0f, 1f) : 0f;
+        closed = closed * closed * (3 - 2 * closed);
+        float glow = known ? 1f : shardPlaced ? 0.9f : 0.3f + 0.35f * pulse();
+        Matrix4f m = com.botwclimb.client.GuiShapes.pose(g);
+        StaminaHud.beginDraw(Minecraft.getInstance(), g);
+        for (int i = 0; i < 7; i++) StaminaHud.ring(m, cx, cy, 18f + i * 2.4f, 21f + i * 2.4f, 0f, 1f, 0x00F25A, 0.13f * glow * (1f - i / 7f)); // the soft light round the slot
+        StaminaHud.ring(m, cx, cy, 20f, 22.5f, 0f, 1f, 0x175126, 1f);
+        StaminaHud.ring(m, cx, cy, 26f, 28f, 0f, 1f, 0x175126, 1f);
+        StaminaHud.ring(m, cx, cy, 20f, 22.5f, 0f, known ? closed : 1f, 0x00F25A, known ? 1f : glow * 0.7f);
+        if (known) StaminaHud.ring(m, cx, cy, 26f, 28f, 0f, closed, 0x00F25A, 1f);
+        if (since < 1.6f && since > 0.7f) { // a wave running out as they close
+            float p = (since - 0.7f) / 0.9f;
+            StaminaHud.ring(m, cx, cy, 28f + 34f * p, 30f + 34f * p, 0f, 1f, 0x00F25A, 0.6f * (1f - p));
+        }
+        StaminaHud.endDraw();
+        boolean hover = !known && overShardSlot(mx, my);
+        int sx = cx - SLOT / 2, sy = cy - SLOT / 2;
+        com.botwclimb.client.GlassUi.well(g, sx, sy, SLOT, SLOT, hover, known || shardPlaced);
+        g.renderItem(shard, sx + 3, sy + 3);
+        if (!known && !shardPlaced) { // what it wants, as a shadow
+            com.botwclimb.client.ClientCompat.pushPose(g);
+            com.botwclimb.client.ClientCompat.translate(g, 0, 0, 200);
+            g.fill(sx + 1, sy + 1, sx + SLOT - 1, sy + SLOT - 1, 0xA0141A20);
+            com.botwclimb.client.ClientCompat.popPose(g);
+        }
+
+        int ty = cy + 40;
+        g.drawCenteredString(font, known ? Component.translatable("gui.botwclimb.altar.ascend.learned") : shard.getHoverName(), cx, ty, known ? GREEN : BRIGHT);
+        Component text = known ? Component.translatable("gui.botwclimb.altar.ascend.use", com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage())
+                : Component.translatable("gui.botwclimb.altar.ascend.about");
+        int ly = ty + 13;
+        for (var line : font.split(text, W - 28)) {
+            g.drawString(font, line, cx - font.width(line) / 2, ly, MUTED, false);
+            ly += 10;
+        }
+        if (!message.isEmpty()) g.drawCenteredString(font, Component.literal(message), cx, buttonY() - 12, DANGER);
+        boolean help = overHelp(mx, my);
+        com.botwclimb.client.GlassUi.well(g, x + W - 26, top() + 7, 14, 14, help, false);
+        g.drawString(font, "?", x + W - 21, top() + 10, help ? BRIGHT : MUTED, false);
+        if (!known) {
+            com.botwclimb.client.GlassUi.button(g, buttonX(), buttonY(), buttonW(), 18, over(mx, my, buttonX(), buttonY(), buttonW(), 18), shardPlaced);
+            g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.ascend.button"), cx, buttonY() + 5, shardPlaced ? 0xFFFFFFFF : 0xFF7F8998);
+        }
+        if (hover) g.renderTooltip(font, List.of(shard.getHoverName(), Component.translatable(shardPlaced ? "gui.botwclimb.altar.ascend.remove" : hasShard() ? "gui.botwclimb.altar.ascend.place"
+                : "gui.botwclimb.altar.ascend.where").withStyle(net.minecraft.ChatFormatting.GRAY)), java.util.Optional.empty(), mx, my);
+        if (learnedAt >= 0 && since > 1.9f) { // just learned: the lesson, once
+            learnedAt = -1;
+            lesson();
+        }
+    }
+
+    private void lesson() {
+        Minecraft.getInstance().setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), com.botwclimb.client.guide.GuideScenes.ASCEND_INDEX, this));
+    }
+
+    /** A click on the tabs or the Ascend page; false when it is the stamina page's. */
+    private boolean clickPages(double mx, double my, int button) {
+        if (button == 0) for (int i = 0; i < 2; i++) if (overTab(mx, my, i)) {
+            ascendPage = i == 1;
+            pickerFor = -1;
+            message = "";
+            return true;
+        }
+        if (!ascendPage) return false;
+        if (button == 0 && overHelp(mx, my)) lesson();
+        else if (!learned() && overShardSlot(mx, my)) {
+            shardPlaced = !shardPlaced && button == 0 && hasShard();
+            message = shardPlaced || hasShard() ? "" : Component.translatable("gui.botwclimb.altar.err.no_shard").getString();
+        } else if (button == 0 && shardPlaced && !learned() && over(mx, my, buttonX(), buttonY(), buttonW(), 18))
+            com.botwclimb.client.ClientCompat.sendToServer(new com.botwclimb.network.AltarLearnPayload(pos));
+        return true;
+    }
+
+    /** Opens on the Ascend page (dev tooling). */
+    public AltarScreen showAscend() {
+        ascendPage = true;
+        return this;
     }
 
     /** Darkens the panel towards its edges and corners, drawn into the panel itself (no screen effect). */
@@ -423,6 +571,7 @@ public class AltarScreen extends Screen {
             }
             pickerFor = -1; // clicked outside: close the list (and treat the click normally below)
         }
+        if (clickPages(mx, my, button)) return true;
         if (maxed() && credit() > 0.01f && pickerFor < 0) {
             List<Item> items = refundItems();
             int x = left() + 12, y = top() + REFUND_Y, w = W - 24;
@@ -468,6 +617,7 @@ public class AltarScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double sx, double sy) {
         int d = (int) -Math.signum(sy);
+        if (ascendPage) return true;
         if (pickerFor >= 0) {
             pickerScroll += d;
             return true;

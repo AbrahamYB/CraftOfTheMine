@@ -112,6 +112,23 @@ public final class ClientCompat {
 
     // ---- drawing
 
+    /** The player's skin (a default one on the title screen). */
+    public static ResourceLocation skin() {
+        var p = Minecraft.getInstance().player;
+        if (p == null) return net.minecraft.client.resources.DefaultPlayerSkin.getDefaultTexture();
+        //? if >=1.21.9 {
+        /*return p.getSkin().body().texturePath();
+        *///?} else {
+        return p.getSkin().texture();
+        //?}
+    }
+
+    /** Whether that skin has the three pixel wide arms. */
+    public static boolean slimSkin() {
+        var p = Minecraft.getInstance().player;
+        return p != null && p.getSkin().model().name().equals("SLIM");
+    }
+
     /** Draws part of a texture (the old blit argument order: size on screen, then the texture window). */
     public static void blit(GuiGraphics g, ResourceLocation tex, int x, int y, int w, int h, float u, float v, int uw, int vh, int texW, int texH) {
         //? if >=1.21.6 {

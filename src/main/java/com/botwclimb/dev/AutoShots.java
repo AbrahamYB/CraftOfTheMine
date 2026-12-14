@@ -119,7 +119,29 @@ public final class AutoShots {
                 if (wait == 110) snap("ui_9_guide_notes.png");
                 if (wait == 114) mc.setScreen(new com.botwclimb.client.BotwConfigScreen(null));
                 if (wait == 122) snap("ui_10_config.png");
-                if (wait == 128) mc.stop();
+                if (wait == 123) server.execute(() -> { // the altar's Ascend page: without a shard, then learned
+                    player().setData(BotwClimb.ASCEND_LEARNED, false);
+                    player().setData(BotwClimb.STAMINA_UPGRADES, 3);
+                });
+                if (wait == 126) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition()).showAscend());
+                if (wait == 134) snap("ui_11_ascend.png");
+                if (wait == 136) server.execute(() -> player().setData(BotwClimb.ASCEND_LEARNED, true));
+                if (wait == 144) snap("ui_12_ascend_learned.png");
+                if (wait == 146) server.execute(() -> player().setData(BotwClimb.STAMINA_UPGRADES, 8));
+                if (wait == 152) snap("ui_13_ascend_maxed.png");
+                if (wait == 154) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition()));
+                if (wait == 160) snap("ui_14_altar_maxed.png");
+                int n = (wait - 168) / 3;
+                if (wait == 164) { // the Ascend lesson, a still every 8 ticks of it
+                    com.botwclimb.client.guide.GuideScreen.clockOverride = 0f;
+                    mc.setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), com.botwclimb.client.guide.GuideScenes.ASCEND_INDEX, null));
+                }
+                if (n * 8 > com.botwclimb.client.guide.GuideScenes.ASCEND.length() + 8) {
+                    learn(mc, server);
+                    return;
+                }
+                if (wait >= 168 && (wait - 168) % 3 == 0) com.botwclimb.client.guide.GuideScreen.clockOverride = n * 8f;
+                if (wait >= 168 && (wait - 168) % 3 == 1) snap(String.format("lesson_%03d.png", n * 8));
             }
             case 55 -> { // each scene from the start, its clock a third of a tick per frame, then a pause on its last frame
                 var scenes = com.botwclimb.client.guide.GuideScenes.all();
@@ -165,6 +187,44 @@ public final class AutoShots {
             }
             default -> { }
         }
+    }
+
+    private static int learnTick;
+
+    /** Learning Ascend for real: unlearned the key only says so, then a shard is offered at an altar through the screen's own clicks, and the lesson opens. */
+    private static void learn(Minecraft mc, net.minecraft.server.MinecraftServer server) {
+        int i = ++learnTick;
+        if (i == 1) {
+            com.botwclimb.client.guide.GuideScreen.clockOverride = -1f;
+            mc.setScreen(null);
+            server.execute(() -> {
+                player().setGameMode(GameType.SURVIVAL);
+                player().setData(BotwClimb.ASCEND_LEARNED, false);
+                player().setData(BotwClimb.STAMINA_UPGRADES, 0);
+                player().getInventory().clearContent();
+                com.botwclimb.common.Compat.level(player()).setBlock(player().blockPosition().above(3), BotwClimb.ALTAR_BLOCK.get().defaultBlockState(), 3);
+            });
+        }
+        if (i == 5) com.botwclimb.client.ClientCompat.sendToServer(new com.botwclimb.network.AscendPayload());
+        if (i == 12) snap("ui_15_unknown.png");
+        var screen = mc.screen;
+        int cx = screen == null ? 0 : screen.width / 2, top = screen == null ? 0 : (screen.height - 224) / 2;
+        if (i == 14) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition().above(3)).showAscend());
+        if (screen instanceof com.botwclimb.client.altar.AltarScreen altar) {
+            if (i == 18) altar.mouseClicked(cx, top + 82, 0); // no shard yet
+            if (i == 21) snap("ui_16_no_shard.png");
+            if (i == 22) server.execute(() -> player().getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ECHO_SHARD, 2)));
+            if (i == 30) altar.mouseClicked(cx, top + 82, 0);
+            if (i == 33) snap("ui_17_placed.png");
+            if (i == 35) altar.mouseClicked(cx, top + 207, 0);
+            if (i == 58) snap("ui_18_learning.png");
+        }
+        if (i == 120) {
+            snap("ui_19_lesson.png");
+            BotwClimb.LOGGER.info("AutoShots: learned={} known by the client={} shards left={} screen={}", player().getData(BotwClimb.ASCEND_LEARNED), mc.player.getData(BotwClimb.ASCEND_LEARNED),
+                    player().getInventory().countItem(net.minecraft.world.item.Items.ECHO_SHARD), screen);
+        }
+        if (i == 130) mc.stop();
     }
 
     /**
@@ -272,6 +332,7 @@ public final class AutoShots {
         if (com.botwclimb.common.Compat.level(p) != p.level().getServer().overworld()) com.botwclimb.common.Compat.teleport(p, p.level().getServer().overworld(), 0.5, 100, 0.5, 0f, 0f);
         ServerLevel level = com.botwclimb.common.Compat.level(p);
         p.setGameMode(GameType.SURVIVAL);
+        p.setData(BotwClimb.ASCEND_LEARNED, true);
         p.getInventory().clearContent();
         if (Boolean.getBoolean("botwclimb.armor")) { // -Parmor: leggings and boots, to see them bend with the knees
             p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_LEGGINGS));

@@ -29,6 +29,8 @@ public final class ClimbData {
     public boolean sExhausted;
     /** Server only: the saved values last sent to this player (see PlayerStateSync); the impossible start values force a first send. */
     public int sentUnlocks = -1, sentUpgrades = -1;
+    public boolean sentAscend;
+    public net.minecraft.world.level.Level sentIn; // the client starts over with an empty player in every dimension
     public float sentCredit = Float.NaN;
     public net.minecraft.world.phys.Vec3 sPos = net.minecraft.world.phys.Vec3.ZERO;
     public boolean exhausted;               // ran out: no climbing at all until the wheel has refilled completely

@@ -12,7 +12,7 @@ import org.joml.Matrix4f;
 
 import java.util.List;
 
-/** The guide's scenes: the stamina altar. */
+/** The guide's scenes: the stamina altar, then learning and using Ascend. */
 public final class GuideScenes {
     private GuideScenes() {}
 
@@ -49,6 +49,101 @@ public final class GuideScenes {
         s.note(t, TABLE_END + 68, TABLE_END + 126, "values_gear_extra", 2.5f, 1.8f, 2.5f, false);
         if (t >= WHEEL_AT) s.flatAt(3.9f, 3.0f, 2.2f, (g, at) -> wheel(g, at[0], at[1], Math.min(1f, (t - WHEEL_AT) / 8f), pts));
     });
+
+    // ---- Ascend: the shard at the altar, then a cave cut open: up through its ceiling, back down, and what stops it
+
+    /** Where the Ascend lesson is in {@link #all()}. */
+    public static final int ASCEND_INDEX = 1;
+
+    private static final int SHARD_AT = 62, LEARNED_AT = 80, ALTAR_GONE = 116, CAVE_AT = 122, HERE_AT = 144;
+    private static final int UP_KEY = 224, UP_AT = 240, UP_DONE = UP_AT + 46;
+    private static final int RING_AT = 376, DOWN_KEY = 474, DOWN_AT = 490, DOWN_DONE = DOWN_AT + 36, BEDROCK_AT = DOWN_DONE + 12;
+    /** The cave's ceiling: its underside, its top, and the middle of the column the player goes through. */
+    private static final float CEILING = 4f, GROUND = 6f, PX = 2.5f, PZ = 1.5f;
+
+    public static final GuideScreen.Scene ASCEND = scene("ascend", () -> new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING), BEDROCK_AT + 100,
+            new int[] {24, CAVE_AT, UP_KEY, UP_DONE, RING_AT, DOWN_KEY, BEDROCK_AT}, (s, t) -> {
+        // the view closes in on the altar, steps back for the cave, and follows them up and down
+        float cave = ease((t - ALTAR_GONE + 4) / 14f), up = ease((t - UP_AT - 4) / 30f) - ease((t - DOWN_AT - 2) / 30f);
+        s.view(1f - 0.2f * cave, 1.7f * cave + 1.8f * up);
+        s.plate(WHITE, SNOW, t, 0);
+        if (t < ALTAR_GONE) {
+            s.sized(1f - ease((t - ALTAR_GONE + 8) / 8f), 2.5f, 1f, 2.5f, () -> s.altar(BotwClimb.ALTAR_BLOCK.get().defaultBlockState(), 2, 1, 2, t, 14, 0));
+            float fly = (t - SHARD_AT) / (LEARNED_AT - SHARD_AT);
+            if (t > SHARD_AT - 14 && fly < 1f) { // the shard hovers a moment, then drops in
+                float grow = ease((t - SHARD_AT + 14) / 8f), p = Math.max(0f, fly);
+                s.item(new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING), 2.5f, 3.2f - 1.6f * p * p, 2.5f, 2f * grow * (p > 0.8f ? (1f - p) / 0.2f : 1f));
+            }
+            waves(s, t, LEARNED_AT, 2.5f, 1.53f, 2.5f, 2f);
+            s.note(t, 24, ALTAR_GONE - 10, "ascend_learn", 2.5f, 1.8f, 2.5f, true);
+            return;
+        }
+        // the cave: a wall behind and one on the left, two layers of ground over the back three rows, the middle one later bedrock
+        var stone = Blocks.STONE.defaultBlockState();
+        for (int y = 1; y < 4; y++) for (int i = 0; i < 5; i++) {
+            s.block(stone, i, y, 0, t, CAVE_AT + y * 2 + i * 0.5f);
+            if (i == 1 || i == 2) s.block(stone, 0, y, i, t, CAVE_AT + y * 2 + i * 0.5f);
+        }
+        for (int x = 0; x < 5; x++) for (int z = 0; z < 3; z++) {
+            float at = CAVE_AT + 9 + (x + z) * 0.6f;
+            if (t < BEDROCK_AT) s.block(stone, x, 4, z, t, at);
+            else s.block(Blocks.BEDROCK.defaultBlockState(), x, 4, z, t, 0);
+            s.block(Blocks.MOSS_BLOCK.defaultBlockState(), x, 5, z, t, at + 3);
+        }
+        s.note(t, HERE_AT + 8, UP_KEY - 6, "ascend_stand", PX, CEILING, 3f, true);
+        var key = com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage();
+        s.key(t, UP_KEY, PX, 3.3f, PZ, key);
+        s.key(t, DOWN_KEY, PX, GROUND + 2.3f, PZ, key);
+
+        // the player: where the feet are, and how they hold themselves
+        float y = 1f, arms = 0f, crouch = 0f, legs = 0f, here = ease((t - HERE_AT) / 8f);
+        if (t >= UP_AT - 10 && t < UP_DONE) {
+            float p = (t - UP_AT) / (UP_DONE - UP_AT);
+            crouch = p < 0f ? ease((t - UP_AT + 10) / 8f) : 1f - ease((t - UP_AT) / 4f);
+            if (p >= 0f) { // up, slower through the ground, a little above it, and down onto it
+                y = p < 0.8f ? 1f + (GROUND + 0.7f - 1f) * ease(p / 0.8f) : GROUND + 0.7f * (1f - (p - 0.8f) * (p - 0.8f) / 0.04f);
+                arms = ease(p / 0.15f) * (1f - ease((p - 0.62f) / 0.25f));
+                legs = 14f * (float) Math.sin(p * 16f) * arms;
+            }
+        } else if (t >= UP_DONE && t < DOWN_AT) {
+            y = GROUND;
+            crouch = Math.max(1f - ease((t - UP_DONE) / 8f), ease((t - DOWN_AT + 10) / 8f));
+        } else if (t >= DOWN_AT && t < DOWN_DONE) {
+            float p = (t - DOWN_AT) / (DOWN_DONE - DOWN_AT);
+            y = GROUND - (GROUND - 1f) * p * p * (2f - p);
+            crouch = 1f - ease(p / 0.2f);
+            arms = 0.55f * ease(p / 0.3f) * (1f - ease((p - 0.8f) / 0.2f));
+        } else if (t >= DOWN_DONE) crouch = 1f - ease((t - DOWN_DONE) / 8f);
+        float py = y, a = arms, c = crouch, l = legs;
+        if (here > 0.01f) s.sized(here, PX, y, PZ, () -> s.player(PX, py, PZ, 30f, a, c, l));
+        // while they are inside the ground, their light shows on its cut face, where it stands before them as the scene is first seen
+        float lo = Math.max(y, CEILING), hi = Math.min(y + 1.9f, GROUND);
+        if (hi > lo + 0.02f) for (int i = 0; i < 4; i++) s.side(PX + 0.4f + i * 0.13f, 3.01f + i * 0.004f, PX + 1.7f - i * 0.13f, 3.01f + i * 0.004f, lo, hi, 0x1400F25A);
+        waves(s, t, UP_AT - 8, PX, 1.02f, PZ, 1.3f);
+        waves(s, t, UP_AT + 21, PX, GROUND + 0.02f, PZ, 1.4f);
+        waves(s, t, DOWN_AT, PX, GROUND + 0.02f, PZ, 1.4f);
+        waves(s, t, DOWN_DONE - 2, PX, 1.02f, PZ, 1.3f);
+        s.note(t, UP_DONE + 4, RING_AT - 8, "ascend_through", PX + 0.5f, GROUND, 3f, true);
+        // how far they may walk and still go back down
+        float ring = ease((t - RING_AT) / 12f) * (1f - ease((t - DOWN_AT) / 8f));
+        if (ring > 0.01f) {
+            s.arc(PX, GROUND + 0.03f, PZ, 1.36f * ring, 1.45f * ring, 0f, 1f, 0xFF00F25A);
+            s.arc(PX, GROUND + 0.02f, PZ, 0f, 1.36f * ring, 0f, 1f, 0x2400F25A);
+        }
+        s.note(t, RING_AT + 6, DOWN_KEY - 4, "ascend_back", PX + 1.3f, GROUND, PZ + 0.5f, true);
+        s.cross(t, BEDROCK_AT + 6, BEDROCK_AT + 96, PX, 4.5f, 3f);
+        s.note(t, BEDROCK_AT + 8, BEDROCK_AT + 94, "ascend_stops", PX + 1.2f, 4.5f, 3f, true);
+    });
+
+    /** Three green rings running out over a surface from {@code from}, as where a rider enters or leaves the ground. */
+    private static void waves(GuideScreen s, float t, float from, float x, float y, float z, float reach) {
+        for (int i = 0; i < 3; i++) {
+            float p = (t - from - i * 5) / 16f;
+            if (p <= 0f || p >= 1f) continue;
+            float r = reach * (1f - (1f - p) * (1f - p));
+            s.arc(x, y + i * 0.004f, z, Math.max(0f, r - 0.09f), r, 0f, 1f, fade(0xFF00F25A, 1f - p));
+        }
+    }
 
     private static final int TABLE_ROWS = 6;
     private static List<ItemStack> table;
@@ -221,7 +316,7 @@ public final class GuideScenes {
     }
 
     public static List<GuideScreen.Scene> all() {
-        return List.of(ALTAR);
+        return List.of(ALTAR, ASCEND);
     }
 
     /** The Stamina Bar with {@code points} offered: each upgrade quarter fills smoothly towards its price, in order. */

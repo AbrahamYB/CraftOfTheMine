@@ -53,6 +53,11 @@ public class BotwClimb {
                     .serialize(com.botwclimb.common.Compat.attach(com.mojang.serialization.Codec.FLOAT)).copyOnDeath(),
                     net.minecraft.network.codec.ByteBufCodecs.FLOAT).build());
 
+    /** Whether the player has learned Ascend (an Echo Shard offered at the stamina altar). Saved, kept on death, sent to the owner by PlayerStateSync. */
+    public static final Supplier<AttachmentType<Boolean>> ASCEND_LEARNED =
+            ATTACHMENTS.register("ascend_learned", () -> AttachmentType.builder(() -> false)
+                    .serialize(com.botwclimb.common.Compat.attach(com.mojang.serialization.Codec.BOOL)).copyOnDeath().build());
+
     /** What was left on the wheel when the player last left (-1 = nothing saved), and whether it was empty and refilling. Saved, not kept on death. */
     public static final Supplier<AttachmentType<Float>> STAMINA_LEFT =
             ATTACHMENTS.register("stamina_left", () -> AttachmentType.builder(() -> -1f)

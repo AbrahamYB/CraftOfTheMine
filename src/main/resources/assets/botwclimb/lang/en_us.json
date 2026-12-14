@@ -84,5 +84,22 @@
   "gui.botwclimb.config.done": "Done",
   "subtitles.botwclimb.ride_void": "Ride rushes",
   "subtitles.botwclimb.ride_arrive": "Rider lands",
-  "subtitles.botwclimb.ride_land": "Rider returns"
+  "subtitles.botwclimb.ride_land": "Rider returns",
+  "gui.botwclimb.altar.tab.stamina": "Stamina",
+  "gui.botwclimb.altar.tab.ascend": "Ascend",
+  "gui.botwclimb.altar.ascend.about": "Offer one to learn Ascend: rise through the ceiling over your head.",
+  "gui.botwclimb.altar.ascend.button": "Offer and learn",
+  "gui.botwclimb.altar.ascend.learned": "Ascend learned",
+  "gui.botwclimb.altar.ascend.use": "Press [%s] under a ceiling to rise through it.",
+  "gui.botwclimb.altar.ascend.place": "Click to offer one",
+  "gui.botwclimb.altar.ascend.remove": "Click to take it back",
+  "gui.botwclimb.altar.ascend.where": "Found in Ancient City chests",
+  "gui.botwclimb.altar.err.no_shard": "You have no Echo Shard.",
+  "message.botwclimb.ascend_unknown": "Offer an Echo Shard at a Stamina Altar to learn Ascend",
+  "gui.botwclimb.guide.ascend.title": "Learning and using Ascend",
+  "gui.botwclimb.guide.ascend_learn": "Offer an Echo Shard here to learn Ascend. They lie in Ancient City chests.",
+  "gui.botwclimb.guide.ascend_stand": "Stand under a ceiling, at most 20 blocks over your head.",
+  "gui.botwclimb.guide.ascend_through": "You pass through the blocks, up to 64 of them, and come out on top.",
+  "gui.botwclimb.guide.ascend_back": "Stay within 4 blocks and the same key takes you back down. Walk off, and the way back is lost.",
+  "gui.botwclimb.guide.ascend_stops": "Bedrock stops it. So does having no room to stand on top."
 }

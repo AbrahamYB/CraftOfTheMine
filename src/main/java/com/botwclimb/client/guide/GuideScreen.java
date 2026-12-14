@@ -199,6 +199,88 @@ public class GuideScreen extends Screen {
         ps.popPose();
     }
 
+    /** Zooms the diorama about the middle of its plate and lowers it by {@code lift} blocks (a scene taller than the plate is wide); call it before drawing anything. */
+    public void view(float zoom, float lift) {
+        ps.translate(PLATE / 2f, 0.5f, PLATE / 2f);
+        ps.scale(zoom, zoom, zoom);
+        ps.translate(-PLATE / 2f, -0.5f - lift, -PLATE / 2f);
+        world.translate(PLATE / 2f, 0.5f, PLATE / 2f).scale(zoom).translate(-PLATE / 2f, -0.5f - lift, -PLATE / 2f);
+    }
+
+    /** Draws part of the scene shrunk to {@code k} of its size about a point (for what comes and goes). */
+    public void sized(float k, float x, float y, float z, Runnable draw) {
+        if (k <= 0.01f) return;
+        ps.pushPose();
+        ps.translate(x, y, z);
+        ps.scale(k, k, k);
+        ps.translate(-x, -y, -z);
+        draw.run();
+        ps.popPose();
+    }
+
+    /**
+     * A little player in their own skin, the feet at this point, turned by {@code turn} degrees from facing the front of the plate.
+     * {@code arms}: 0 hanging, 1 straight up. {@code crouch}: 0 to 1. {@code legs}: how far apart they swing, in degrees.
+     */
+    public void player(float x, float y, float z, float turn, float arms, float crouch, float legs) {
+        if (!shapes) return;
+        float px = 0.9375f / 16f;
+        boolean slim = com.botwclimb.client.ClientCompat.slimSkin();
+        ps.pushPose();
+        ps.translate(x, y, z);
+        ps.mulPose(Axis.YP.rotationDegrees(turn));
+        ps.scale(px, px, px);
+        limb(-2, 12, -3 * crouch, legs, -2, -12, 4, 12, 4, 0, 16, 0, 32, 0.25f);
+        limb(2, 12, -3 * crouch, -legs, -2, -12, 4, 12, 4, 16, 48, 0, 48, 0.25f);
+        ps.translate(0, 12 - 2.5f * crouch, -3 * crouch); // the upper body leans from the hips
+        ps.mulPose(Axis.XP.rotationDegrees(28f * crouch));
+        limb(0, 0, 0, 0, -4, 0, 8, 12, 4, 16, 16, 16, 32, 0.25f);
+        limb(0, 12, 0, -28f * crouch - 25f * arms, -4, 0, 8, 8, 8, 0, 0, 32, 0, 0.5f);
+        int w = slim ? 3 : 4;
+        limb(-5, 10, 0, -178f * arms + 20f * crouch, slim ? -2 : -3, -10, w, 12, 4, 40, 16, 40, 32, 0.25f);
+        limb(5, 10, 0, -178f * arms + 20f * crouch, -1, -10, w, 12, 4, 32, 48, 48, 48, 0.25f);
+        ps.popPose();
+    }
+
+    /** One box of the figure (skin pixels, y up, its front towards +z) hung at a joint and turned about it, with the skin's outer layer over it. */
+    private void limb(float jx, float jy, float jz, float swing, float x0, float y0, int w, int h, int d, int u, int v, int outerU, int outerV, float grow) {
+        ps.pushPose();
+        ps.translate(jx, jy, jz);
+        ps.mulPose(Axis.XP.rotationDegrees(swing));
+        var type = RenderType.entityCutoutNoCull(com.botwclimb.client.ClientCompat.skin());
+        float z0 = -d / 2f;
+        //? if >=26.2 {
+        /*nodes.submitCustomGeometry(ps, type, (pose, vc) -> {
+            skinBox(vc, pose, x0, y0, z0, w, h, d, u, v, 0f);
+            skinBox(vc, pose, x0, y0, z0, w, h, d, outerU, outerV, grow);
+        });
+        *///?} else {
+        VertexConsumer vc = buf.getBuffer(type);
+        skinBox(vc, ps.last(), x0, y0, z0, w, h, d, u, v, 0f);
+        skinBox(vc, ps.last(), x0, y0, z0, w, h, d, outerU, outerV, grow);
+        //?}
+        ps.popPose();
+    }
+
+    private static void skinBox(VertexConsumer c, PoseStack.Pose p, float x, float y, float z, int w, int h, int d, int u, int v, float grow) {
+        float x0 = x - grow, y0 = y - grow, z0 = z - grow, x1 = x + w + grow, y1 = y + h + grow, z1 = z + d + grow;
+        int t = v + d, b = v + d + h; // the sides' rows on the skin
+        face(c, p, 0, 0, 1, u + d, t, u + d + w, b, x0, y1, z1, x1, y1, z1, x1, y0, z1, x0, y0, z1);
+        face(c, p, 0, 0, -1, u + 2 * d + w, t, u + 2 * d + 2 * w, b, x1, y1, z0, x0, y1, z0, x0, y0, z0, x1, y0, z0);
+        face(c, p, -1, 0, 0, u, t, u + d, b, x0, y1, z0, x0, y1, z1, x0, y0, z1, x0, y0, z0);
+        face(c, p, 1, 0, 0, u + d + w, t, u + 2 * d + w, b, x1, y1, z1, x1, y1, z0, x1, y0, z0, x1, y0, z1);
+        face(c, p, 0, 1, 0, u + d, v, u + d + w, t, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
+        face(c, p, 0, -1, 0, u + d + w, v, u + d + 2 * w, t, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+    }
+
+    /** One side: its corners from the picture's top left, clockwise. */
+    private static void face(VertexConsumer c, PoseStack.Pose p, float nx, float ny, float nz, int u0, int v0, int u1, int v1, float... q) {
+        int[] us = {u0, u1, u1, u0}, vs = {v0, v0, v1, v1};
+        for (int i = 0; i < 4; i++)
+            c.addVertex(p, q[i * 3], q[i * 3 + 1], q[i * 3 + 2]).setColor(-1).setUv(us[i] / 64f, vs[i] / 64f).setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(LightTexture.FULL_BRIGHT).setNormal(p, nx, ny, nz);
+    }
+
     /** Something drawn flat over the scene at a fixed place on the screen (a panel), with its fade. */
     public void panel(float t, float from, float to, java.util.function.BiConsumer<GuiGraphics, Float> draw) {
         if (t < from || t > to) return;
@@ -280,6 +362,38 @@ public class GuideScreen extends Screen {
         boolean pressed = t - from > 6 && t - from < 13;
         float[] at = project(x, y, z);
         overlay.add(() -> drawMouse(at, a, pressed));
+    }
+
+    /** A key being pressed over a point, from {@code from} for 24 ticks. */
+    public void key(float t, float from, float x, float y, float z, Component key) {
+        if (t < from || t > from + 24) return;
+        float a = Math.min(1f, Math.min((t - from) / 3f, (from + 24 - t) / 3f));
+        if (a < 0.03f) return;
+        boolean pressed = t - from > 9 && t - from < 18;
+        float[] at = project(x, y, z);
+        overlay.add(() -> {
+            int w = Math.max(18, font.width(key) + 10), kx = Math.round(at[0]) - w / 2, ky = Math.round(at[1]) - 24 + (pressed ? 2 : 0);
+            g.fill(kx, ky, kx + w, Math.round(at[1]) - 4, alpha(0xFF000000, a));
+            g.fill(kx + 1, ky + 1, kx + w - 1, ky + 17, alpha(pressed ? 0xFF0E9A47 : 0xFF2E3640, a));
+            g.fill(kx + 1, ky + 1, kx + w - 1, ky + 2, alpha(pressed ? GREEN : TEXT_EDGE, a));
+            g.drawString(font, key, kx + (w - font.width(key)) / 2, ky + 5, alpha(0xFFFFFFFF, a), false);
+        });
+    }
+
+    /** A red cross over a point: not this way. */
+    public void cross(float t, float from, float to, float x, float y, float z) {
+        if (t < from || t > to) return;
+        float a = Math.min(1f, Math.min((t - from) / 4f, (to - t) / 4f));
+        if (a < 0.03f) return;
+        float[] at = project(x, y, z);
+        overlay.add(() -> {
+            com.botwclimb.client.ClientCompat.pushPose(g);
+            com.botwclimb.client.ClientCompat.translate(g, at[0], at[1], 0);
+            com.botwclimb.client.ClientCompat.scale(g, 2.5f, 2.5f);
+            for (int[] o : new int[][] {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) icon(ICONS[3], -4 + o[0], -4 + o[1], alpha(0xFF14181D, a * a));
+            icon(ICONS[3], -4, -4, alpha(0xFFFF5B4B, a));
+            com.botwclimb.client.ClientCompat.popPose(g);
+        });
     }
 
     /** Something drawn flat over the scene in screen space (a panel that animates itself). */

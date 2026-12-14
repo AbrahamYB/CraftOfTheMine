@@ -110,6 +110,11 @@ public final class Ascend {
         return dx * dx + dz * dz <= BACK_RADIUS * BACK_RADIUS && Math.abs(dy) <= BACK_HEIGHT + 1e-3;
     }
 
+    /** Ascend is learned at the stamina altar for an Echo Shard; in creative everyone has it. */
+    public static boolean knows(ServerPlayer p) {
+        return p.isCreative() || p.getData(BotwClimb.ASCEND_LEARNED);
+    }
+
     /**
      * The Ascend key, from the player's client. Near where their last Ascend came up (and not having left there since), it is Descend: back down to where that
      * Ascend began. Anywhere else it is Ascend. Every check is made here.
@@ -126,6 +131,10 @@ public final class Ascend {
             if (!fits(p.level(), at)) return;
             BACKS.remove(p);
             AscendRide.start(p, true, b.sx, b.sy, b.sz, room(p.level(), at, 64), 0);
+            return;
+        }
+        if (!knows(p)) {
+            com.botwclimb.common.Compat.overlay(p, net.minecraft.network.chat.Component.translatable("message.botwclimb.ascend_unknown"));
             return;
         }
         Target t = find(p.level(), box);

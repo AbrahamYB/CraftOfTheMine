@@ -67,6 +67,43 @@ public class AscendTests {
         h.succeed();
     }
 
+    /** Walking out of reach of where they came up forgets the way back: returning to that spot later does not bring it back. */
+    @GameTest(template = "empty")
+    public static void descendForgottenOnceLeft(GameTestHelper h) {
+        var p = new net.neoforged.neoforge.common.util.FakePlayer(h.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "ascend-test"));
+        BlockPos at = h.absolutePos(new BlockPos(4, 1, 4));
+        double x = at.getX() + 0.5, y = at.getY(), z = at.getZ() + 0.5;
+        p.setPos(x, y, z);
+        Ascend.remember(p, x, y, z);
+        p.setPos(x + 3, y, z);
+        Ascend.tick(p);
+        if (!Ascend.canDescend(p)) h.fail("forgotten while still near");
+        p.setPos(x + 6, y, z);
+        Ascend.tick(p);
+        p.setPos(x, y, z);
+        if (Ascend.canDescend(p)) h.fail("still remembered after leaving");
+        h.succeed();
+    }
+
+    /** The altar teaches Ascend for one Echo Shard, and takes nothing without one; creative players know it anyway. */
+    @GameTest(template = "empty")
+    public static void ascendLearnedForShard(GameTestHelper h) {
+        var p = new net.neoforged.neoforge.common.util.FakePlayer(h.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "learn-test"));
+        p.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        if (Ascend.knows(p)) h.fail("known from the start");
+        p.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 5));
+        if (com.botwclimb.common.altar.AltarServer.teach(p) || Ascend.knows(p)) h.fail("learned without a shard");
+        p.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ECHO_SHARD, 3));
+        if (!com.botwclimb.common.altar.AltarServer.teach(p) || !Ascend.knows(p)) h.fail("not learned with a shard");
+        int shards = 0, diamonds = 0;
+        for (var s : com.botwclimb.common.Compat.items(p.getInventory())) {
+            if (s.is(net.minecraft.world.item.Items.ECHO_SHARD)) shards += s.getCount();
+            if (s.is(net.minecraft.world.item.Items.DIAMOND)) diamonds += s.getCount();
+        }
+        if (shards != 2 || diamonds != 5) h.fail("took the wrong items: " + shards + " shards and " + diamonds + " diamonds left");
+        h.succeed();
+    }
+
     /** Standing across two blocks under uneven ground, one block higher on one side: they come out just beside the step, not nowhere. */
     @GameTest(template = "empty")
     public static void ascendBesideStep(GameTestHelper h) {

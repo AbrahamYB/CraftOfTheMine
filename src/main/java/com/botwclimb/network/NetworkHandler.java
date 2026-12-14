@@ -72,6 +72,11 @@ public final class NetworkHandler {
         r.playToServer(AltarOfferPayload.TYPE, AltarOfferPayload.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) com.botwclimb.common.altar.AltarServer.handle(sp, p);
         });
+        r.playToServer(AltarLearnPayload.TYPE, AltarLearnPayload.CODEC, (p, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer sp) ctx.enqueueWork(() -> com.botwclimb.common.altar.AltarServer.learn(sp, p.pos()));
+        });
+        r.playToClient(AscendLearnedPayload.TYPE, AscendLearnedPayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> ctx.player().setData(BotwClimb.ASCEND_LEARNED, p.learned())));
         r.playToClient(AltarResultPayload.TYPE, AltarResultPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.botwclimb.client.altar.AltarClient.onResult(p)));
         r.playToClient(ParagliderStatePayload.TYPE, ParagliderStatePayload.CODEC, NetworkHandler::onGlideState);
