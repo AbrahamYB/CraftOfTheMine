@@ -13,7 +13,7 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Nint
 * **Stamina.** A Stamina Bar drawn on screen that climbing and gliding spend, kept honest by the server.
 * **Stamina altar.** Offer valuables to grow the Stamina Bar, up to three full rings.
 * **Bullet time.** A slow fall and slowed mobs while you aim a bow or crossbow in the air.
-* **Ascend and Descend.** Rise through a ceiling up to 20 blocks overhead and come out on top; the same key takes you back down while you stay near that spot.
+* **Ascend and Descend.** Learned at the altar for an Echo Shard. Rise through a ceiling up to 20 blocks overhead and come out on top; the same key takes you back down while you stay near that spot.
 
 ## Downloads
 

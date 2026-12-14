@@ -107,7 +107,8 @@ The server never takes a client claim at face value; every client-to-server payl
   be chained in open air; server stamina regenerates only on the ground. A glide closes when the player sinks faster than 1 block per tick.
 * Altar offers re-check slot, count, item, distance and block; refunds are capped at 2304 and reject NaN. Commands need game-master
   permission (`/cotm`, `/cotm cloth`).
-* Ascend: `Ascend.request` re-checks everything (alive, not mounted, climbing or gliding, a real ceiling in reach, room on top); the way back is
+* Ascend is learned at the altar for one Echo Shard (`AltarServer.learn`, saved in `ASCEND_LEARNED`; creative always has it; `/cotm ascend <true|false>`).
+  `Ascend.request` re-checks everything (learned, alive, not mounted, climbing or gliding, a real ceiling in reach, room on top); the way back is
   only kept in server memory and forgotten once the player leaves the spot. The ride ends on respawn.
 * By design or left to vanilla: an Ascend can leave a fight; movement
   is client-authoritative as in vanilla (fly and speed cheats are vanilla anti-cheat's job); a client without NeoForge cannot join a
