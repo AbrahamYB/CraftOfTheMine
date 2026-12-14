@@ -14,7 +14,7 @@ All code is under `src/main/java/com/botwclimb`:
 
 | Folder | What lives there |
 |---|---|
-| `common/` | Logic shared by client and server: climbing (`climb`), the glider and its fabrics (`paraglider`), the altar (`altar`), bullet time (`bullettime`), plots (`shrine`). The server is the authority for anything that matters. |
+| `common/` | Logic shared by client and server: climbing (`climb`), the glider and its fabrics (`paraglider`), the altar (`altar`), bullet time (`bullettime`), Ascend and Descend (`ascend`). The server is the authority for anything that matters. |
 | `client/` | Input, camera, animation, screens, rendering and effects. Never referenced from `common/` except through a client-only call site. |
 | `network/` | One class per network message, registered in `NetworkHandler`. A client and server must run the same jar. |
 | `mixin/` | The few mixins, listed in `botwclimb.mixins.json`. |

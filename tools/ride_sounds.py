@@ -1,7 +1,7 @@
-"""Synthesises the terminal ride's sounds (all original: sines, noise and envelopes, nothing sampled).
+"""Synthesises the Ascend and Descend sounds (all original: sines, noise and envelopes, nothing sampled).
 
 Shapes follow what each moment of the reference footage does (measured with spectrograms): a fluttering low shimmer for the
-spiral and the void, a bright chirp for the terminal screen, a stacked bell chord for the flames. Run:
+spiral and the void, a stacked bell chord for the flames. Run:
     python tools/ride_sounds.py <out dir>      (writes .wav files; encode them to .ogg with ffmpeg)
 """
 import sys
@@ -83,33 +83,6 @@ def norm(x, peak=0.9):
     return x / (np.max(np.abs(x)) + 1e-9) * peak
 
 
-def terminal_open():
-    """The destination screen opening: a bright tone that leaps up and glides back down to a pulsing ring, over a soft shimmer."""
-    t = t_of(1.5)
-    # the glide: 1.3 kHz, up to 3.8 kHz in 0.08 s, back down to 1.55 kHz by 0.2 s, then held and pulsing as it fades
-    f = np.where(t < 0.12, 1300, np.where(t < 0.2, 1300 + 2500 * np.sin(np.pi * (t - 0.12) / 0.16), 0))
-    f = np.where(t >= 0.2, 1550 + 250 * np.exp(-(t - 0.2) / 0.03), f)
-    glide = np.sin(2 * np.pi * np.cumsum(f) / SR)
-    pulse = 0.6 + 0.4 * np.abs(np.sin(2 * np.pi * 4.5 * t))
-    tone = (glide + 0.1 * np.sin(2 * np.pi * np.cumsum(2 * f) / SR)) * env(t, 0.01, 0.55, 0.0) * pulse
-    bed = flutter_band(t, 180, 620, 36, seed=11) * env(t, 0.04, 0.5)
-    harm = sum(np.sin(2 * np.pi * h * t) * env(t, 0.01, 0.06, 0.05) for h in (1263, 2526, 3157, 4100)) * 0.12
-    return norm(0.5 * tone + 1.1 * bed + harm, 0.7)
-
-
-def ride_start(length=2.9):
-    """The spiral sweeping in: a held bright chord, a quick rising sweep, then the shimmer with a low rumble that lasts until the void."""
-    t = t_of(length)
-    chord = sum(np.sin(2 * np.pi * f * t + i) * a for i, (f, a) in enumerate([(315, 1), (630, .8), (945, .6), (1262, .5), (1580, .45), (2100, .5), (3700, .35)]))
-    chord *= np.clip(t / 0.03, 0, 1) * np.where(t < 0.38, 1, np.exp(-(t - 0.38) / 0.04))
-    rise = sum(np.sin(2 * np.pi * np.cumsum(f0 * (1 + 1.6 * np.clip((t - 0.36) / 0.09, 0, 1))) / SR) for f0 in (620, 900, 1250)) * env(t, 0.01, 0.06, 0.36)
-    whoosh = sweep_noise(t, 500, 3500, 0.34, 0.12) * env(t, 0.03, 0.15, 0.34)
-    tail_env = np.clip((t - 0.42) / 0.08, 0, 1) * np.exp(-np.maximum(t - 0.5, 0) / (length * 0.45))
-    shimmer = (flutter_band(t, 280, 720, 48, seed=21) + 0.35 * band(noise(len(t)), 400, 2200)) * tail_env
-    rumble = low(noise(len(t)), 90) * 6 * tail_env
-    return norm(0.3 * chord + 0.5 * rise + 0.6 * whoosh + 2.4 * shimmer + 0.8 * rumble, 0.85)
-
-
 def void(length=3.6, hit=0.7):
     """Into the void: a soft broadband hit, then the fluttering low band with a few faint glints, slowly fading."""
     t = t_of(length)
@@ -125,7 +98,7 @@ def void(length=3.6, hit=0.7):
 
 
 def arrive():
-    """Set down on the plot: a hit across the whole range and the flutter ringing out over a second."""
+    """Set down after the void: a hit across the whole range and the flutter ringing out over a second."""
     t = t_of(1.4)
     hit = band(noise(len(t)), 150, 9000) * env(t, 0.004, 0.09)
     thump = np.sin(2 * np.pi * np.cumsum(70 * np.exp(-t / 0.15) + 45) / SR) * env(t, 0.004, 0.12)
@@ -134,28 +107,11 @@ def arrive():
     return norm(0.35 * hit + 0.5 * thump + 2.4 * ring + spark, 0.85)
 
 
-def jump():
-    """The spring: a soft low thump and a whoosh that falls away."""
-    t = t_of(0.6)
-    thump = np.sin(2 * np.pi * np.cumsum(90 * np.exp(-t / 0.08) + 50) / SR) * env(t, 0.004, 0.12)
-    whoosh = sweep_noise(t, 6000, 1200, 0.02, 0.35) * env(t, 0.03, 0.3, 0.02)
-    low_band = flutter_band(t, 200, 550, 24, seed=51) * env(t, 0.005, 0.35)
-    return norm(0.4 * thump + 0.8 * whoosh + 1.0 * low_band, 0.8)
-
-
 SPARK = [515, 785, 925, 1230, 1394, 1570, 1851, 2121, 2367, 2777, 3117, 3700, 4675]
 
 
-def sparkle():
-    """The flames: a bell chord whose notes come in one after another, shimmering as it rings down."""
-    t = t_of(1.4)
-    c = chime(t, SPARK, 0.0, 0.35, tau=(0.14, 0.32), seed=61)
-    air = band(noise(len(t)), 2500, 9000) * env(t, 0.05, 0.35) * 0.15
-    return norm(c + air, 0.75)
-
-
 def return_land():
-    """A Return's landing: a soft swell in the middle, then the same bell chord as the swirl rises."""
+    """A Descend's landing: a soft swell in the middle, then the same bell chord as the swirl rises."""
     t = t_of(1.6)
     swell = sum(np.sin(2 * np.pi * np.cumsum(f * (1 + 0.25 * np.clip(t / 0.15, 0, 1))) / SR) for f in (720, 860)) * env(t, 0.15, 0.2)
     thump = np.sin(2 * np.pi * np.cumsum(60 * np.exp(-t / 0.2) + 40) / SR) * env(t, 0.06, 0.15)
@@ -165,8 +121,7 @@ def return_land():
 
 if __name__ == "__main__":
     out = sys.argv[1]
-    for name, fn in [("terminal_open", terminal_open), ("ride_start", ride_start), ("void", void), ("arrive", arrive),
-                     ("jump", jump), ("sparkle", sparkle), ("return_land", return_land)]:
+    for name, fn in [("void", void), ("arrive", arrive), ("return_land", return_land)]:
         x = fn()
         wavfile.write(f"{out}/{name}.wav", SR, (x * 32767).astype(np.int16))
         print(name, round(len(x) / SR, 2))

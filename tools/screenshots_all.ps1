@@ -1,4 +1,4 @@
-# Runs the screenshot harness (the ride/plot/settings scene, and the wall scene with -Pwall) for the given versions, one after another,
+# Runs the screenshot harness (the Ascend and Descend scene, and the wall scene with -Pwall) for the given versions, one after another,
 # and copies the frames to tools/shots-out/<version>[-Pwall]. Usage: powershell -File tools\screenshots_all.ps1 1.21.8 26.1
 # Set RUN_WALL=0 to skip the wall scene. Run no other Gradle task meanwhile. A run that takes over 8 minutes is killed.
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$versions)

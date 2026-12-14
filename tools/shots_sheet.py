@@ -6,8 +6,7 @@ from PIL import Image, ImageDraw
 v = sys.argv[1]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shots-out')
 a, b = os.path.join(out, v), os.path.join(out, v + '-Pwall')
-files = [os.path.join(a, n + '.png') for n in ('plot_outline', 'plot_screen', 'config_screen')]
-files += [os.path.join(b, n + '.png') for n in ('wall_in_160', 'wall_open', 'wall_climb_363', 'wall_climb_366')]
+files = [os.path.join(b, n + '.png') for n in ('wall_in_160', 'wall_open', 'wall_climb_363', 'wall_climb_366')]
 ups, downs = sorted(glob.glob(os.path.join(a, 'up_*.png'))), sorted(glob.glob(os.path.join(a, 'down_*.png')))
 if ups:
     files += [ups[len(ups) // 4], ups[len(ups) // 2], ups[3 * len(ups) // 4]]

@@ -7,8 +7,8 @@ choices and their reasons, and what is open. Feature numbers are in the code and
 
 A NeoForge mod, display name **Craft of the Mine (CotM)**, mod id **`botwclimb`** (never change it: worlds, config, data paths and saved
 attachments are keyed on it). Breath-of-the-Wild-style movement: wall climbing and climb/ledge jumps with a stamina wheel, a paraglider
-with fabrics learned by crafting, the stamina altar, bullet time for bows and crossbows, shrine terminals with per-player plot islands in
-their own dimension, a settings screen, `/cotm` admin commands and a Climb Speed enchantment.
+with fabrics learned by crafting, the stamina altar, bullet time for bows and crossbows, Ascend and Descend (up through a ceiling and
+back down, `common/ascend`), a settings screen, `/cotm` admin commands and a Climb Speed enchantment.
 
 Owner: AbrahamYB (`AbrahamYB/CraftOfTheMine`, public, "All rights reserved" placeholder license). They play in a **Prism Launcher**
 instance on NeoForge 21.1.235, Minecraft 1.21.1.
@@ -33,7 +33,7 @@ Run from the project root with `gradlew.bat`. Every task is per version (`:1.21.
 
 * `:V:build` builds `versions/V/build/libs/CraftOfTheMine-<mod version>+mcV.jar` and copies it into the Prism mods folder, but only when `V`
   equals `prismVersion` in `local.properties` (default 1.21.1). Deploy to Prism after every change.
-* `:V:runGameTestServer` runs the headless tests (66 or 67 per version). Close any client first. Run it on every version you touched.
+* `:V:runGameTestServer` runs the headless tests (63 on 1.21.1). Close any client first. Run it on every version you touched.
 * `:V:runClient` is the dev client (debug port 5005; JetBrains Runtime for hot swap when `jbr=` is set). `gradlew hotswap` pushes code into
   a running client.
 * `:V:runAutoClient` (add `-Pwall` for the wall/jump/climb-pose scene) starts a second client in `versions/V/run-auto`, plays a scripted
@@ -63,12 +63,11 @@ Run from the project root with `gradlew.bat`. Every task is per version (`:1.21.
   render state from 1.21.2), `client/GuiShapes` (wheel triangle strips), `common/Nbt` (NBT reads/writes changed in 1.21.5),
   `client/Buffers` (stands in for `MultiBufferSource`, removed in 26.2), `common/PlayerStateSync` + `network/PlayerStatePayload` (replace
   NeoForge's attachment sync, removed in 21.4; run on every version).
-* Per-version files that replace shared ones: `versions/V/resources/` (recipe and item model formats, access transformers; 26.x plot
-  dimension type with static attributes instead of `fixed_time`). The 1.21.5+ test framework has no `@GameTest`; `dev/GameTest` and
+* Per-version files that replace shared ones: `versions/V/resources/` (recipe and item model formats, access transformers). The 1.21.5+ test framework has no `@GameTest`; `dev/GameTest` and
   `dev/TestRegistration` re-create it from 1.21.11.
 * Attachments are saved as `{value: x}` on every version (`Compat.attach`); older bare values still load. So a world moves up a version
   without losing stamina upgrades, fabrics or altar credit. Minecraft cannot load a world on an older version.
-* Known per-version gaps: ride motion blur is off from 1.21.2 (post-effect format changed); from 1.21.6 the ride's void is drawn as GUI
+* Known per-version gaps: the cloth cape of a ride (`TotkCloth`) is 1.21.1 only; from 1.21.6 the ride's void is drawn as GUI
   quads with the helix projected by hand (`TotkRide.Flat`) and covers the hotbar; from 1.21.2 vanilla's `eyes` render type blends instead
   of adding, so the ride glow uses the additive lightning type (`TotkRide.glow()`).
 * Verified: all ten versions compile, pass their game tests, and were run through the screenshot harness. Not checked: real multiplayer
@@ -89,6 +88,8 @@ Run from the project root with `gradlew.bat`. Every task is per version (`:1.21.
 * Gravity is vanilla; only bullet time slows a fall. The altar is ender-chest strength (any pickaxe, drops itself) and its glow is baked
   into small textures (per-cell quads lagged mining). The wall "blob" marker was removed at the user's request: do not re-add. Admin
   commands are `/cotm` (no `/botwclimb` alias).
+* **Shrine terminals and plots were removed** (December 2026, after 1.2) at the user's request: out of place in the mod. Their ride lives on
+  as the look of Ascend and Descend. Do not bring them back; git history before the removal has them.
 * The repo history was rebuilt once (ten commits dated by file edit day, force-pushed with the user's explicit approval). Do not fake
   dates.
 
@@ -105,12 +106,10 @@ The server never takes a client claim at face value; every client-to-server payl
 * Climb: `ServerClimb` is a state machine (NONE, CLIMBING, CLIMB_JUMP, LEDGE_TRANSITION) with grace and bad-tick counters; states cannot
   be chained in open air; server stamina regenerates only on the ground. A glide closes when the player sinks faster than 1 block per tick.
 * Altar offers re-check slot, count, item, distance and block; refunds are capped at 2304 and reject NaN. Commands need game-master
-  permission (`/cotm`, `/cotm cloth`), except `/plot return`, which only works inside the plot dimension.
-* Plots: saved data survives a broken entry, plot numbers are unique and in range, at most `MAX_PLOTS` 2000, an island is built once
-  (`built` flag), plots close to friends when the owner logs out and on server start, other players' entities are protected, falling out
-  of the world returns the player, Create fake players count as the owner, no rides while mounted or carrying. The terminal cannot be
-  broken, blown up or pushed (`Compat.IMMOVABLE`); the ride ends on respawn.
-* By design or left to vanilla: plot guests can build in a plot the owner opened to friends; a terminal ride can leave a fight; movement
+  permission (`/cotm`, `/cotm cloth`).
+* Ascend: `Ascend.request` re-checks everything (alive, not mounted, climbing or gliding, a real ceiling in reach, room on top); the way back is
+  only kept in server memory and forgotten once the player leaves the spot. The ride ends on respawn.
+* By design or left to vanilla: an Ascend can leave a fight; movement
   is client-authoritative as in vanilla (fly and speed cheats are vanilla anti-cheat's job); a client without NeoForge cannot join a
   1.21.1 server.
 
@@ -122,15 +121,13 @@ The server never takes a client claim at face value; every client-to-server payl
    on a legitimate climb (watch `latest.log` for "let go").
 2. **Bullet time cost.** The scan cost grows per shooter (no cap on shooters), there is no setting to leave other players alone, and pets
    have no ownership check.
-3. **Plots.** Item pickup and farmland trampling are not guarded.
-4. **Small:** the altar screen rebuilds its refund list every frame; `TotkSpin` can leave its pose unbalanced if another mod cancels the
-   render event; the client uses `TerminalRidePayload` values unchecked; the server stamina account resets on relog; the cosmetic mixins
-   (`SoundEngineMixin`, `WorldDimensionsMixin`, `PlayerModelMixin`) can stop startup on a renamed target (`defaultRequire: 1`); `/plot` is
-   a generic command name.
-5. **Never tested live:** a second real player, an old-format save, a real Prism install on versions other than 1.21.1.
-6. **Duplicate dive animations.** The user once reported duplicated dive poses in the ride; the harness shows one rider each way and the
-   cause was not found. Ask for a screenshot and the Prism build. Code: `client/shrine/totk/TotkRide.java`, `MudHandLayer` (the ride's render layer, the name is a leftover), `TotkSpin`.
-7. Widen the version ranges in `versions/V/gradle.properties` only after testing that exact version. Decide on a license.
+3. **Small:** the altar screen rebuilds its refund list every frame; `TotkSpin` can leave its pose unbalanced if another mod cancels the
+   render event; the client uses `AscendRidePayload` values unchecked; the server stamina account resets on relog; the cosmetic mixins
+   (`SoundEngineMixin`, `PlayerModelMixin`) can stop startup on a renamed target (`defaultRequire: 1`).
+4. **Never tested live:** a second real player, an old-format save, a real Prism install on versions other than 1.21.1.
+5. **Duplicate dive animations.** The user once reported duplicated dive poses in the ride; the harness shows one rider each way and the
+   cause was not found. Ask for a screenshot and the Prism build. Code: `client/ascend/TotkRide.java`, `RideLayer` (the ride's render layer), `TotkSpin`.
+6. Widen the version ranges in `versions/V/gradle.properties` only after testing that exact version. Decide on a license.
 
 ## 8. Working with this user
 

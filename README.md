@@ -1,8 +1,8 @@
 # Craft of the Mine (CotM)
 
 Craft of the Mine brings Breath-of-the-Wild-style movement to Minecraft: you climb walls, jump from ledge to ledge, glide on a
-paraglider and manage a Stamina Bar. It also adds an altar for growing that bar, bullet time for bows and crossbows, and personal
-plots reached through shrine terminals. It is one small jar per Minecraft version for NeoForge, with no other mods needed.
+paraglider and manage a Stamina Bar. It also adds an altar for growing that bar, bullet time for bows and crossbows, and
+Ascend, which takes you up through the ceiling over your head. It is one small jar per Minecraft version for NeoForge, with no other mods needed.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Nintendo or Mojang.
 
@@ -13,7 +13,7 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Nint
 * **Stamina.** A Stamina Bar drawn on screen that climbing and gliding spend, kept honest by the server.
 * **Stamina altar.** Offer valuables to grow the Stamina Bar, up to three full rings.
 * **Bullet time.** A slow fall and slowed mobs while you aim a bow or crossbow in the air.
-* **Shrine terminals and plots.** Claim a plot island and travel there and back with a short ride.
+* **Ascend and Descend.** Rise through a ceiling up to 20 blocks overhead and come out on top; the same key takes you back down while you stay near that spot.
 
 ## Downloads
 

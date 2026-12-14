@@ -7,7 +7,6 @@ from PIL import Image, ImageDraw
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shots-out')
 versions = sys.argv[1:]
 scenes = {  # name -> (folder suffix, file)
-    'plot_outline': ('', 'plot_outline.png'), 'plot_screen': ('', 'plot_screen.png'), 'config_screen': ('', 'config_screen.png'),
     'wall_marker': ('-Pwall', 'wall_in_160.png'), 'wall_open': ('-Pwall', 'wall_open.png'),
     'climb_a': ('-Pwall', 'wall_climb_363.png'), 'climb_b': ('-Pwall', 'wall_climb_366.png'),
     'ride_up_void': ('', 'up_052.png'), 'ride_up_late': ('', 'up_064.png'), 'ride_down_world': ('', 'down_037.png'), 'ride_down_void': ('', 'down_073.png'),

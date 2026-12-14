@@ -155,23 +155,19 @@ champion, majora, demon_king.
     Turns and steering still work during the fade.
 27. The whole underside of the glider (canopy and both wings) is uniformly dark; no bright patches show through.
 
-## Shrine terminal and plots
-`gradlew runGameTestServer` checks the plot data, the island, the return landing and that the dimension files decode; the ride between
-worlds itself needs the game (relaunch the client: new blocks, packets and a dimension).
-28. Right-click a terminal: a screen with two plot cards opens (no ride yet). Plot 1 says Claim, no Return button.
-29. Click Claim on Plot 1: the ride starts, you rise into the void, and you come down in front of the terminal on a
-    grass island in empty sky. Third person the whole time; no controls until you land.
-30. On the island: right-click the terminal. Plot 1 says "You are here" (cannot be clicked), Plot 2 says Claim, Return is shown.
-    Return takes you back to exactly where you stood at the overworld terminal.
-31. Claim Plot 2: a different island. Go back and forth: both islands keep what you built. Break the island terminal (survival
-    or creative): it will not break; `/fill` over it removes it, and it is put back the next time you arrive.
-32. Break the overworld terminal while you are in a plot, then Return: you land at the world spawn. `/plot return` does the same
-    without a ride (only works inside a plot).
+## Ascend and Descend
+`gradlew runGameTestServer` checks where Ascend takes a player and when Descend is allowed; the ride itself needs the game.
+28. Under a ceiling at most 20 blocks over your head, press the Ascend key (Z): you float up into it, pass through the void and come
+    out on top, crouched, then jump up. Third person the whole time; no controls until you land.
+29. Press the key again within 4 blocks (2 up or down): you sink back down to where you started.
+30. Ascend again, walk further off and come back, or die, change dimension or reconnect: the key no longer takes you down.
+31. Open sky, a ceiling too far up, or bedrock in the way: nothing happens.
+32. Die during the float: the void is gone from the screen with the death, and you respawn as normal.
 33. Quit the game mid-ride, load the world again: you are not floating, and you stand on the ground under where you stopped.
 
 Ride visuals without a person at the keyboard: `gradlew runAutoClient` starts a second game in `run-auto` (own copy of the world, no Sodium),
-rides to plot 1 and back by itself and saves frames to `run-auto/screenshots` (`python tools/sheet.py up 1 36 out.png` makes a contact sheet).
+Ascends out of a cave and Descends back by itself and saves frames to `run-auto/screenshots` (`python tools/sheet.py up 1 36 out.png` makes a contact sheet).
 Needs `run-auto/saves/AutoTest` (copy a world there once). Quits when done.
 
 ## The ride
-Ride to a plot and back (or `./gradlew runAutoClient`, only with no other game window open). Look for: green sparks and a ring/glyph while gathering; two cyan ribbons crossing in the room (the screen dimmed), turning green; a hard cut into a dark teal void with bright green spikes, drifting stars and a double helix, with the rider tumbling in it; the loading screen never showing terrain; a hard cut back with a pale haze (trip) or a cyan glow and swirling green sparks (Return); on a trip, a cyan bubble round the rider that pops. Details and known timing limits: notes/totk-ride.md.
+Ascend and Descend (or `./gradlew runAutoClient`, only with no other game window open). Look for: green sparks and a ring/glyph while gathering; two cyan ribbons crossing in the room (the screen dimmed), turning green; a hard cut into a dark teal void with bright green spikes, drifting stars and a double helix, with the rider tumbling in it; a hard cut back with a pale haze (Ascend) or a cyan glow and swirling green sparks (Descend). Details and known timing limits: notes/totk-ride.md.

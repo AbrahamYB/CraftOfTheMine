@@ -2,7 +2,7 @@
 
 Both are the Ascend travel (times are video timestamps from the real frame times; 1 tick = 50 ms). Characters, UI and rooms ignored.
 
-## up.mov (to the plot), 17.7 s
+## up.mov (Ascend), 17.7 s
 | t (s) | ticks | beat |
 |---|---|---|
 | 0 - 2.0 | | nothing |
@@ -49,7 +49,7 @@ Both are the Ascend travel (times are video timestamps from the real frame times
 | 5.6 - 6.0 | 19 - 27 | arms pull back, then fold into the prayer over the head; held to the end |
 
 ### What the mod does with the maps
-* Server: an ascent floats 0.6 of a block in its first 10 ticks (`TerminalRide.FLOAT_TICKS`, `FLOAT_SPEED`), then climbs as before; the clients cut to the void as the float ends. Before this the rider was about 19 blocks up at the cut.
+* Server: an ascent floats 0.6 of a block in its first 10 ticks (`AscendRide.FLOAT_TICKS`, `FLOAT_SPEED`), then climbs as before; the clients cut to the void as the float ends. Before this the rider was about 19 blocks up at the cut.
 * Return: the rider's own client draws them down 0.8 of a block over ticks 4 - 14 (`MudHandClient.sink`); `TotkRide.pose` leans them on their hands; in phase 2 `TotkRide.spin` turns the drawn model once and `sunk` dips it; the arms go up over the last 2.5 ticks. The marker is `TotkRide.marker` (its own alpha-blended pass, fixed to the ground). In the void the rider turns 20 degrees a tick; `landed` is the bent-knee landing; the landing glow and slashes are squeezed into the 18 ticks the server holds the rider (footage: 34).
 * Ascent: `crouch`, `LEGS_HELD`, `ARMS_SOFT`, `ripples` and `RIPPLE` (16 ticks) follow the table above.
 * Still different: the Return's hold is 2.1 s (footage 2.7 s or more), its void about 2 s (footage 0.9 s), the ascent's void about 2.4 s (footage 3.8 s).
@@ -75,5 +75,5 @@ Phase 1: glyph sparks + glow + ceiling glyph (Return: ring contracts, bubble, gl
 - Not visually verified: the user's game was open, the harness could not run.
 
 ## Requests
-- TerminalRide: make phase 2 (kind 0) about 70 ticks (lower MAX_SPEED or taller RISE_HEIGHT) and the Return sink visible longer, to match the 3.8 s / 0.9 s void lengths.
+- AscendRide: make phase 2 (kind 0) about 70 ticks (lower MAX_SPEED or taller RISE_HEIGHT) and the Return sink visible longer, to match the 3.8 s / 0.9 s void lengths.
 - MudHandClient: the rider's entity id must stay the same across the world change (assumed).
