@@ -85,7 +85,7 @@ public final class Ascend {
     /** Where a player's last Ascend began and ended (so the same key takes them back down near the top). */
     private record Back(Level level, double sx, double sy, double sz, double tx, double ty, double tz) {}
 
-    /** The way back of everyone still near where they came up. Only in memory, and for this very player: never saved, and gone once they walk off, die or leave. */
+    /** The way back of everyone who came up somewhere. Only in memory, and for this very player: never saved, and gone once used, or they Ascend again, die or change dimension. */
     private static final java.util.Map<ServerPlayer, Back> BACKS = new java.util.WeakHashMap<>();
 
     public static void remember(ServerPlayer p, double tx, double ty, double tz) {
@@ -97,17 +97,22 @@ public final class Ascend {
         return b != null && p.isAlive() && b.level == p.level() && nearBack(p.getX() - b.tx, p.getY() - b.ty, p.getZ() - b.tz);
     }
 
-    /** Every tick of a player who is not riding: stepping out of reach of where they came up forgets the way back for good. */
+    /**
+     * Every tick of a player who is not riding: dying or changing dimension forgets the way back. Walking off does not: back inside the zone, the key is
+     * Descend again, whatever hangs overhead (a tree they came up under).
+     */
     public static void tick(ServerPlayer p) {
-        if (BACKS.containsKey(p) && !canDescend(p)) BACKS.remove(p);
+        Back b = BACKS.get(p);
+        if (b != null && (!p.isAlive() || b.level != p.level())) BACKS.remove(p);
     }
 
-    /** How near (blocks, across and up or down) the spot they came up at a player must be for the key to take them back down. */
+    /** How near (blocks, each way across, and up or down) the spot they came up at a player must be for the key to take them back down. */
     public static final double BACK_RADIUS = 4, BACK_HEIGHT = 2;
 
-    /** Whether a player this far from the spot they came up at may Descend: both limits hold, so not from up a tall tree beside it. */
+    /** Whether a player this far from the spot they came up at may Descend: a box 4 blocks each way across and 2 up or down, so not from up a tall tree beside it. */
     public static boolean nearBack(double dx, double dy, double dz) {
-        return dx * dx + dz * dz <= BACK_RADIUS * BACK_RADIUS && Math.abs(dy) <= BACK_HEIGHT + 1e-3;
+        double e = 1e-3;
+        return Math.abs(dx) <= BACK_RADIUS + e && Math.abs(dz) <= BACK_RADIUS + e && Math.abs(dy) <= BACK_HEIGHT + e;
     }
 
     /** Ascend is learned at the stamina altar for an Echo Shard; in creative everyone has it. */
@@ -116,7 +121,7 @@ public final class Ascend {
     }
 
     /**
-     * The Ascend key, from the player's client. Near where their last Ascend came up (and not having left there since), it is Descend: back down to where that
+     * The Ascend key, from the player's client. Near where their last Ascend came up, it is Descend: back down to where that
      * Ascend began. Anywhere else it is Ascend. Every check is made here.
      */
     public static void request(ServerPlayer p) {

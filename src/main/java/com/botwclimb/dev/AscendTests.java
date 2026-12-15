@@ -58,18 +58,19 @@ public class AscendTests {
         h.succeed();
     }
 
-    /** Descend works up to 4 blocks across and 2 up from where the player came up, and no further: not from up a tree beside it. */
+    /** Descend works up to 4 blocks each way across and 2 up or down from where the player came up, and no further: not from up a tree beside it. */
     @GameTest(template = "empty")
     public static void descendOnlyNearby(GameTestHelper h) {
-        if (!Ascend.nearBack(0, 0, 0) || !Ascend.nearBack(4, 0, 0) || !Ascend.nearBack(0, 2, 0) || !Ascend.nearBack(2, 2, -2)) h.fail("refused nearby");
+        if (!Ascend.nearBack(0, 0, 0) || !Ascend.nearBack(4, 0, 0) || !Ascend.nearBack(0, 2, 0) || !Ascend.nearBack(2, 2, -2)
+                || !Ascend.nearBack(4, -2, -4) || !Ascend.nearBack(3, 0, 3)) h.fail("refused nearby");
         if (Ascend.nearBack(0, 3, 0) || Ascend.nearBack(1, 12, 1) || Ascend.nearBack(0, -3, 0)) h.fail("allowed too high or too low");
-        if (Ascend.nearBack(4.5, 0, 0) || Ascend.nearBack(3, 0, 3)) h.fail("allowed too far off");
+        if (Ascend.nearBack(4.5, 0, 0) || Ascend.nearBack(0, 0, -4.5) || Ascend.nearBack(4.5, 0, 4.5)) h.fail("allowed too far off");
         h.succeed();
     }
 
-    /** Walking out of reach of where they came up forgets the way back: returning to that spot later does not bring it back. */
+    /** Walking out of reach of where they came up and back again keeps the way back; changing dimension forgets it. */
     @GameTest(template = "empty")
-    public static void descendForgottenOnceLeft(GameTestHelper h) {
+    public static void descendKeptAfterWalkingOff(GameTestHelper h) {
         var p = new net.neoforged.neoforge.common.util.FakePlayer(h.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "ascend-test"));
         BlockPos at = h.absolutePos(new BlockPos(4, 1, 4));
         double x = at.getX() + 0.5, y = at.getY(), z = at.getZ() + 0.5;
@@ -80,8 +81,10 @@ public class AscendTests {
         if (!Ascend.canDescend(p)) h.fail("forgotten while still near");
         p.setPos(x + 6, y, z);
         Ascend.tick(p);
+        if (Ascend.canDescend(p)) h.fail("allowed from too far off");
         p.setPos(x, y, z);
-        if (Ascend.canDescend(p)) h.fail("still remembered after leaving");
+        Ascend.tick(p);
+        if (!Ascend.canDescend(p)) h.fail("forgotten after walking off and back");
         h.succeed();
     }
 

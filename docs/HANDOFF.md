@@ -109,7 +109,7 @@ The server never takes a client claim at face value; every client-to-server payl
   permission (`/cotm`, `/cotm cloth`).
 * Ascend is learned at the altar for one Echo Shard (`AltarServer.learn`, saved in `ASCEND_LEARNED`; creative always has it; `/cotm ascend <true|false>`).
   `Ascend.request` re-checks everything (learned, alive, not mounted, climbing or gliding, a real ceiling in reach, room on top); the way back is
-  only kept in server memory and forgotten once the player leaves the spot. The ride ends on respawn.
+  only kept in server memory (Descend works within 4 blocks each way and 2 up or down of the spot, even after walking off and back) and forgotten on use, death, a new Ascend or a dimension change. The ride ends on respawn.
 * By design or left to vanilla: an Ascend can leave a fight; movement
   is client-authoritative as in vanilla (fly and speed cheats are vanilla anti-cheat's job); a client without NeoForge cannot join a
   1.21.1 server.

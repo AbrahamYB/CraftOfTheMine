@@ -100,6 +100,6 @@
   "gui.botwclimb.guide.ascend_learn": "Offer an Echo Shard here to learn Ascend. They lie in Ancient City chests.",
   "gui.botwclimb.guide.ascend_stand": "Stand under a ceiling, at most 20 blocks over your head.",
   "gui.botwclimb.guide.ascend_through": "You pass through the blocks, up to 64 of them, and come out on top.",
-  "gui.botwclimb.guide.ascend_back": "Stay within 4 blocks and the same key takes you back down. Walk off, and the way back is lost.",
+  "gui.botwclimb.guide.ascend_back": "Within 4 blocks of where you came up, the same key takes you back down, even under a tree.",
   "gui.botwclimb.guide.ascend_stops": "Bedrock stops it. So does having no room to stand on top."
 }
