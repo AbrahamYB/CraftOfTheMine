@@ -95,7 +95,6 @@
   "gui.botwclimb.altar.ascend.none": "You have no Echo Shard",
   "gui.botwclimb.altar.ascend.where": "Found in Ancient City chests",
   "gui.botwclimb.altar.err.no_shard": "You have no Echo Shard.",
-  "message.botwclimb.ascend_unknown": "Offer an Echo Shard at a Stamina Altar to learn Ascend",
   "gui.botwclimb.guide.ascend.title": "Learning and using Ascend",
   "gui.botwclimb.guide.ascend_learn": "Offer an Echo Shard here to learn Ascend. They lie in Ancient City chests.",
   "gui.botwclimb.guide.ascend_stand": "Stand under a ceiling, at most 20 blocks over your head.",

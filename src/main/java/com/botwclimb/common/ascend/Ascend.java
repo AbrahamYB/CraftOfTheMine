@@ -138,10 +138,7 @@ public final class Ascend {
             AscendRide.start(p, true, b.sx, b.sy, b.sz, room(p.level(), at, 64), 0);
             return;
         }
-        if (!knows(p)) {
-            com.botwclimb.common.Compat.overlay(p, net.minecraft.network.chat.Component.translatable("message.botwclimb.ascend_unknown"));
-            return;
-        }
+        if (!knows(p)) return; // not learned yet: the key does nothing
         Target t = find(p.level(), box);
         if (t == null) return;
         AABB at = box.move(t.x() - p.getX(), t.feetY() - box.minY, t.z() - p.getZ());

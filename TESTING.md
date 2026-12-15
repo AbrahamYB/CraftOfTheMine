@@ -157,7 +157,7 @@ champion, majora, demon_king.
 
 ## Ascend and Descend
 `gradlew runGameTestServer` checks where Ascend takes a player and when Descend is allowed; the ride itself needs the game.
-27b. In survival, unlearned: the key only says to offer an Echo Shard at a Stamina Altar. On the altar's Ascend page the button is grey
+27b. In survival, unlearned: the key does nothing and shows no message. On the altar's Ascend page the button is grey
     without a shard (its tooltip says where to find one); with one, press it: one shard is taken, the rings close and the Ascend lesson opens by itself. (`/cotm ascend false` forgets it again.)
 28. Under a ceiling at most 20 blocks over your head, press the Ascend key (Z): you float up into it, pass through the void and come
     out on top, crouched, then jump up. Third person the whole time; no controls until you land.
