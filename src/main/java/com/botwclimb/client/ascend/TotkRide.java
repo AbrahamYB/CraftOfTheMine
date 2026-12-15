@@ -1739,6 +1739,109 @@ public final class TotkRide {
         return fov;
     }
 
+    // ---- the guide's lesson (GuideScenes): the ride's own poses and effects, on the lesson's clock
+
+    /** Ticks into an arrival on top at which the rider springs out of the ripple, and lands from the jump. */
+    public static final float LESSON_SPRING = SPRING, LESSON_LANDS = LANDS, LESSON_SPIN_STOP = SPIN_STOP, LESSON_HOME_PACE = HOME_PACE;
+
+    /**
+     * A rider's pose in the lesson, as the ride poses them in the world: {9 arms (see ARMS_REST), 4 legs (see LEGS_REST), body pitch, how far the
+     * right knee points out, how far the legs angle apart, blocks the figure is lowered by}. Stage 0: going up, {@code t} ticks since the lift-off
+     * (negative while they crouch for it); 1: arrived on top, ticks into the set-down; 2: a Descend in its marker, ticks since it began;
+     * 3: a Descend falling out of the void, ticks since the cut; 4: a Descend set down, ticks since the turn stopped (at the Descend's pace).
+     */
+    public static float[] lessonPose(int stage, float t) {
+        float[] a, l;
+        float bodyX = 0f, kneeOut = 0f, apart = 0f, sink = 0f;
+        switch (stage) {
+            case 0 -> {
+                float cutIn = t - CUT_UP, c = crouch(t), held = smooth((t - 2f) / 5f), sw = t - SWIM_AT;
+                float pull = smooth(sw / PULL) * (1f - smooth((sw - PULL) / PULL));
+                a = mix(arms(cutIn), ARMS_PULL, pull);
+                float[] set = mix(mix(LEGS_REST, LEGS_CROUCH, c), LEGS_HELD, held);
+                float tuck = smooth((cutIn + 18f) / 10f), pu = Mth.clamp((cutIn + 7f) / 14f, 0f, 1f), push = pu * pu * pu, kicks = smooth((cutIn - 7f) / 6f);
+                l = mix(mix(mix(set, LEGS_PULL, tuck), LEGS_PUSH, push), kick(t, 20f, 0.95f), kicks);
+                l[1] += 0.35f * kicks; l[3] += 0.35f * kicks;
+                float give = 0.3f * ring(cutIn, 7f, 8f, 3f) * (1f - kicks);
+                l[1] += give; l[3] += give;
+                apart = 0.25f * tuck * (1f - push) * (1f - kicks) + 0.18f * kicks;
+                kneeOut = Math.max(0.45f * held, 0.45f * tuck) * (1f - push);
+                bodyX = 0.2f * c;
+                sink = 0.11f * c;
+            }
+            case 1 -> {
+                float[] q = arrivePose(t);
+                l = java.util.Arrays.copyOfRange(q, 0, 4);
+                a = java.util.Arrays.copyOfRange(q, 4, 13);
+                bodyX = q[13];
+                float up = jump(t);
+                sink = t < SPRING + 1f ? WAIST : jumpRising(t) ? WAIST * (1f - up / 1.7f) - up : legDrop(q) * (1f - Math.min(1f, up / 0.3f)) - up;
+                if (t > LANDS + 18f) { a = ARMS_REST.clone(); l = LEGS_REST.clone(); bodyX = 0f; sink = 0f; }
+            }
+            case 2 -> {
+                float grab = smooth((t - 3.4f) / 17f), cutIn = t - AscendRide.GRAB_HOME - CUT_HOME;
+                float lean = grab * (1f - smooth((cutIn + CUT_HOME) / (CUT_HOME * 0.5f)));
+                a = mix(mix(ARMS_REST, ARMS_HOLD, grab), ARMS_PRAY, smooth((cutIn + CUT_HOME - 1f) / 5f));
+                l = LEGS_REST.clone();
+                bodyX = 0.5f * lean;
+                float x = Mth.clamp((t - AscendRide.GRAB_HOME) / CUT_HOME, 0f, 1f);
+                sink = t < AscendRide.GRAB_HOME ? WAIST * grab : WAIST + 0.6f * x * x;
+            }
+            case 3 -> {
+                float rel = letGo(t), ph = t * (float) (2 * Math.PI) / 20f;
+                a = mix(ARMS_PRAY, ARMS_OPEN, rel);
+                float[] set = mix(LEGS_HELD, LEGS_LET_GO, rel), k = kick(t, 14f, 0.3f);
+                l = new float[] {set[0] + 0.12f * (float) Math.sin(ph), set[1] + 0.25f * (float) Math.sin(ph + 1f), k[2], k[3]};
+                kneeOut = 0.45f * (1f - 0.5f * rel);
+            }
+            default -> {
+                float c = 1f - smooth(t / 14f);
+                a = mix(mix(mix(ARMS_OPEN, ARMS_LAND, smooth(t / 5f)), ARMS_LOWER, smooth((t - 5f) / 6f)), ARMS_REST, smooth((t - 11f) / 7f));
+                l = new float[] {LEGS_LET_GO[0] * c, LEGS_LET_GO[1] * c, -0.3f * c, 0.6f * c};
+                bodyX = 0.15f * c;
+            }
+        }
+        float[] out = new float[17];
+        System.arraycopy(a, 0, out, 0, 9);
+        System.arraycopy(l, 0, out, 9, 4);
+        out[13] = bodyX;
+        out[14] = kneeOut;
+        out[15] = apart;
+        out[16] = sink;
+        return out;
+    }
+
+    /** Where a strand of the helix is at height y (see strand): {x, z, radial x, radial z}. */
+    public static float[] lessonStrand(int rib, float y, float now, float offA, float offR) {
+        return strand(rib, y, now, offA, offR, 0, -1.05f, -1f);
+    }
+
+    /** The soft glow on the ground (y up, origin at the feet, as in {@link #layer}). */
+    public static void lessonGlow(VertexConsumer vc, PoseStack.Pose pose, float rad, int r, int g, int b, int a) {
+        disc(vc, pose, 0f, rad, r, g, b, a);
+    }
+
+    /** The double helix going up; {@code pass} 2 the sheaths ({@link #bodyType}), 1 the cores ({@link #glowType}). */
+    public static void lessonHelix(VertexConsumer vc, PoseStack.Pose pose, float now, float grow, int pass) {
+        helix(vc, pose, now, grow, pass);
+    }
+
+    /** The ripple a Descend's rider sinks into, and a rider who came up crouches in ({@link #markerType}). */
+    public static void lessonWhirl(VertexConsumer vc, PoseStack.Pose pose, float now, float grow, float fade) {
+        whirl(vc, pose, now, grow, fade);
+    }
+
+    /** The flames round a rider who came up, {@code age} ticks after landing from the jump; {@code body} the blended colour ({@link #markerType}), else the light. */
+    public static void lessonArrival(VertexConsumer vc, PoseStack.Pose pose, float age, boolean body) {
+        arrival(vc, pose, age, body);
+    }
+
+    /** A Descend's landing, {@code age} ticks on its own clock; {@code body} the blended strands ({@link #markerType}), else the light. */
+    public static void lessonLanding(VertexConsumer vc, PoseStack.Pose pose, float age, boolean body) {
+        if (body) swirl(vc, pose, age - 2f, 1.0f, swirlAlpha(age), true);
+        else landing(vc, pose, age);
+    }
+
     private static float smooth(float u) {
         u = Mth.clamp(u, 0f, 1f);
         return u * u * (3 - 2 * u);

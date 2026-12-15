@@ -219,58 +219,107 @@ public class GuideScreen extends Screen {
     }
 
     /**
-     * A little player in their own skin, the feet at this point, turned by {@code turn} degrees from facing the front of the plate.
-     * {@code arms}: 0 hanging, 1 straight up. {@code crouch}: 0 to 1. {@code legs}: how far apart they swing, in degrees.
+     * A little player in their own skin, the feet at this point, turned by {@code turn} degrees from facing the front of the plate, in a pose
+     * from {@link com.botwclimb.client.ascend.TotkRide#lessonPose}: the ride's own arms, legs with knees, elbows and lean, and how far it is sunk.
      */
-    public void player(float x, float y, float z, float turn, float arms, float crouch, float legs) {
+    public void player(float x, float y, float z, float turn, float[] q) {
         if (!shapes) return;
-        float px = 0.9375f / 16f;
+        float px = 0.9375f / 16f, bodyX = q[13], kneeOut = q[14], apart = q[15];
         boolean slim = com.botwclimb.client.ClientCompat.slimSkin();
         ps.pushPose();
-        ps.translate(x, y, z);
+        ps.translate(x, y - q[16], z);
         ps.mulPose(Axis.YP.rotationDegrees(turn));
         ps.scale(px, px, px);
-        limb(-2, 12, -3 * crouch, legs, -2, -12, 4, 12, 4, 0, 16, 0, 32, 0.25f);
-        limb(2, 12, -3 * crouch, -legs, -2, -12, 4, 12, 4, 16, 48, 0, 48, 0.25f);
-        ps.translate(0, 12 - 2.5f * crouch, -3 * crouch); // the upper body leans from the hips
-        ps.mulPose(Axis.XP.rotationDegrees(28f * crouch));
-        limb(0, 0, 0, 0, -4, 0, 8, 12, 4, 16, 16, 16, 32, 0.25f);
-        limb(0, 12, 0, -28f * crouch - 25f * arms, -4, 0, 8, 8, 8, 0, 0, 32, 0, 0.5f);
+        // the model's space turned into this one (y up, the front to +z): x turns stay, y and z turns change sign
+        float back = 12f * (float) Math.sin(bodyX), up = 12f * (1f - (float) Math.cos(bodyX)); // the legs go with the lean about the neck
+        limb(-1.9f, 12f + up, -back, q[9], kneeOut, Math.max(apart, 0f), -2, -12, 4, 0, 16, 0, 32, 0.25f, q[10], 0f, 6f);
+        limb(1.9f, 12f + up, -back, q[11], -0.5f * kneeOut, -Math.abs(apart), -2, -12, 4, 16, 48, 0, 48, 0.25f, q[12], 0f, 6f);
+        limb(0, 24, 0, bodyX, 0, 0, -4, -12, 8, 16, 16, 16, 32, 0.25f, 0f, 0f, 0f);
+        boxAt(0, 24, 0, 0, 0, 0, -4, 0, 8, 8, 8, 0, 0, 32, 0, 0.5f);
         int w = slim ? 3 : 4;
-        limb(-5, 10, 0, -178f * arms + 20f * crouch, slim ? -2 : -3, -10, w, 12, 4, 40, 16, 40, 32, 0.25f);
-        limb(5, 10, 0, -178f * arms + 20f * crouch, -1, -10, w, 12, 4, 32, 48, 48, 48, 0.25f);
+        limb(-5, 22 - q[8], 0, q[0], 0, q[1], slim ? -2 : -3, -10, w, 40, 16, 40, 32, 0.25f, q[2], q[3], 6f);
+        limb(5, 22 - q[8], 0, q[4], 0, q[5], -1, -10, w, 32, 48, 48, 48, 0.25f, q[6], q[7], 6f);
         ps.popPose();
     }
 
-    /** One box of the figure (skin pixels, y up, its front towards +z) hung at a joint and turned about it, with the skin's outer layer over it. */
-    private void limb(float jx, float jy, float jz, float swing, float x0, float y0, int w, int h, int d, int u, int v, int outerU, int outerV, float grow) {
+    /** One limb (skin pixels, y up, front to +z), hung at a joint and turned (radians, the model's x, y, z), its lower half bent at {@code split} pixels down. */
+    private void limb(float jx, float jy, float jz, float rx, float ry, float rz, float x0, float y0, int w, int u, int v, int outerU, int outerV, float grow, float bendX, float bendZ, float split) {
+        int h = 12, d = 4;
         ps.pushPose();
         ps.translate(jx, jy, jz);
-        ps.mulPose(Axis.XP.rotationDegrees(swing));
+        ps.mulPose(Axis.ZP.rotation(-rz));
+        ps.mulPose(Axis.YP.rotation(-ry));
+        ps.mulPose(Axis.XP.rotation(rx));
+        if (split <= 0f) skin(x0, y0, -d / 2f, w, h, d, u, v, outerU, outerV, grow, 0, h, true, true);
+        else {
+            float top = y0 + h, joint = top - split;
+            skin(x0, joint, -d / 2f, w, (int) split, d, u, v, outerU, outerV, grow, 0, (int) split, true, false);
+            ps.translate(0, joint, 0);
+            ps.mulPose(Axis.ZP.rotation(-bendZ));
+            ps.mulPose(Axis.XP.rotation(bendX));
+            ps.translate(0, -joint, 0);
+            skin(x0, y0, -d / 2f, w, h - (int) split, d, u, v, outerU, outerV, grow, (int) split, h, false, true);
+        }
+        ps.popPose();
+    }
+
+    /** A whole box (the head) hung at a joint and turned (radians). */
+    private void boxAt(float jx, float jy, float jz, float rx, float ry, float rz, float x0, float y0, int w, int h, int d, int u, int v, int outerU, int outerV, float grow) {
+        ps.pushPose();
+        ps.translate(jx, jy, jz);
+        ps.mulPose(Axis.ZP.rotation(-rz));
+        ps.mulPose(Axis.YP.rotation(-ry));
+        ps.mulPose(Axis.XP.rotation(rx));
+        skinFull(x0, y0, -d / 2f, w, h, d, u, v, outerU, outerV, grow);
+        ps.popPose();
+    }
+
+    /** Part of a limb's rows of the skin ({@code from} to {@code to} pixels down from its top), with its outer layer. */
+    private void skin(float x, float y, float z, int w, int h, int d, int u, int v, int outerU, int outerV, float grow, int from, int to, boolean top, boolean bottom) {
         var type = RenderType.entityCutoutNoCull(com.botwclimb.client.ClientCompat.skin());
-        float z0 = -d / 2f;
         //? if >=26.2 {
         /*nodes.submitCustomGeometry(ps, type, (pose, vc) -> {
-            skinBox(vc, pose, x0, y0, z0, w, h, d, u, v, 0f);
-            skinBox(vc, pose, x0, y0, z0, w, h, d, outerU, outerV, grow);
+            skinBox(vc, pose, x, y, z, w, h, d, u, v, 0f, from, top, bottom);
+            skinBox(vc, pose, x, y, z, w, h, d, outerU, outerV, grow, from, top, bottom);
         });
         *///?} else {
         VertexConsumer vc = buf.getBuffer(type);
-        skinBox(vc, ps.last(), x0, y0, z0, w, h, d, u, v, 0f);
-        skinBox(vc, ps.last(), x0, y0, z0, w, h, d, outerU, outerV, grow);
+        skinBox(vc, ps.last(), x, y, z, w, h, d, u, v, 0f, from, top, bottom);
+        skinBox(vc, ps.last(), x, y, z, w, h, d, outerU, outerV, grow, from, top, bottom);
         //?}
-        ps.popPose();
     }
 
-    private static void skinBox(VertexConsumer c, PoseStack.Pose p, float x, float y, float z, int w, int h, int d, int u, int v, float grow) {
-        float x0 = x - grow, y0 = y - grow, z0 = z - grow, x1 = x + w + grow, y1 = y + h + grow, z1 = z + d + grow;
-        int t = v + d, b = v + d + h; // the sides' rows on the skin
+    private void skinFull(float x, float y, float z, int w, int h, int d, int u, int v, int outerU, int outerV, float grow) {
+        skin(x, y, z, w, h, d, u, v, outerU, outerV, grow, 0, h, true, true);
+    }
+
+    /** A box of the skin; its sides take the rows {@code from} pixels down the part, {@code h} of them; the top and bottom only if asked. */
+    private static void skinBox(VertexConsumer c, PoseStack.Pose p, float x, float y, float z, int w, int h, int d, int u, int v, float grow, int from, boolean top, boolean bottom) {
+        float x0 = x - grow, y0 = y - (bottom ? grow : 0f), z0 = z - grow, x1 = x + w + grow, y1 = y + h + (top ? grow : 0f), z1 = z + d + grow;
+        int t = v + d + from, b = t + h; // the sides' rows on the skin
         face(c, p, 0, 0, 1, u + d, t, u + d + w, b, x0, y1, z1, x1, y1, z1, x1, y0, z1, x0, y0, z1);
         face(c, p, 0, 0, -1, u + 2 * d + w, t, u + 2 * d + 2 * w, b, x1, y1, z0, x0, y1, z0, x0, y0, z0, x1, y0, z0);
         face(c, p, -1, 0, 0, u, t, u + d, b, x0, y1, z0, x0, y1, z1, x0, y0, z1, x0, y0, z0);
         face(c, p, 1, 0, 0, u + d + w, t, u + 2 * d + w, b, x1, y1, z1, x1, y1, z0, x1, y0, z0, x1, y0, z1);
-        face(c, p, 0, 1, 0, u + d, v, u + d + w, t, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
-        face(c, p, 0, -1, 0, u + d + w, v, u + d + 2 * w, t, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+        if (top) face(c, p, 0, 1, 0, u + d, v, u + d + w, v + d, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
+        if (bottom) face(c, p, 0, -1, 0, u + d + w, v, u + d + 2 * w, v + d, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+    }
+
+    /**
+     * Glowing ride effects ({@link com.botwclimb.client.ascend.TotkRide}'s lesson calls) at a point, in the space the ride draws them in:
+     * y up, the origin at the feet, at the player model's scale.
+     */
+    public void effect(RenderType type, float x, float y, float z, java.util.function.BiConsumer<VertexConsumer, PoseStack.Pose> draw) {
+        if (!shapes) return;
+        ps.pushPose();
+        ps.translate(x, y, z);
+        ps.scale(0.9375f, 0.9375f, 0.9375f);
+        //? if >=26.2 {
+        /*nodes.submitCustomGeometry(ps, type, (pose, vc) -> draw.accept(vc, pose));
+        *///?} else {
+        draw.accept(buf.getBuffer(type), ps.last());
+        //?}
+        ps.popPose();
     }
 
     /** One side: its corners from the picture's top left, clockwise. */
@@ -306,6 +355,25 @@ public class GuideScreen extends Screen {
                 vertex(v, m, cx - r1 * Math.sin(a0), y, cz - r1 * Math.cos(a0), argb);
                 vertex(v, m, cx - r1 * Math.sin(a1), y, cz - r1 * Math.cos(a1), argb);
                 vertex(v, m, cx - r0 * Math.sin(a1), y, cz - r0 * Math.cos(a1), argb);
+            }
+        });
+    }
+
+    /** Draws what is waiting in the buffers now (the blocks), so see-through shapes after it blend over them, not over the empty background. */
+    public void solidsFirst() {
+        if (!shapes) return;
+        //? if <26.2
+        buf.endBatch();
+    }
+
+    /** Coloured quads given as 12 floats each (four corners) with a colour each, drawn from both sides. */
+    public void quads(float[] q, int[] argb, int count) {
+        if (!shapes || count == 0) return;
+        quads((v, m) -> {
+            for (int i = 0; i < count; i++) {
+                int o = i * 12, c = argb[i];
+                for (int k = 0; k < 4; k++) vertex(v, m, q[o + k * 3], q[o + k * 3 + 1], q[o + k * 3 + 2], c);
+                for (int k = 3; k >= 0; k--) vertex(v, m, q[o + k * 3], q[o + k * 3 + 1], q[o + k * 3 + 2], c);
             }
         });
     }
@@ -462,8 +530,14 @@ public class GuideScreen extends Screen {
         world = new Matrix4f(ps.last().pose());
         // light from above and in front of the diorama, in the screen's own axes (y points down): the item lights assume a flat icon and left tops dark
         com.mojang.blaze3d.systems.RenderSystem.setShaderLights(new org.joml.Vector3f(-0.3f, -0.6f, 1f).normalize(), new org.joml.Vector3f(0.3f, -0.6f, -1f).normalize());
+        //? if <1.21.2 {
+        float fogStart = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart(); // the ride's glow fades with fog by distance, and the menu is far from the camera
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(Float.MAX_VALUE);
+        //?}
         scene().draw(this, t);
         g.flush();
+        //? if <1.21.2
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(fogStart);
         Lighting.setupForFlatItems();
         ps.popPose();
         ps.pushPose();

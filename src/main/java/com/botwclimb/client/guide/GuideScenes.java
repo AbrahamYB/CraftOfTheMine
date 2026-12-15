@@ -56,15 +56,26 @@ public final class GuideScenes {
     public static final int ASCEND_INDEX = 1;
 
     private static final int SHARD_AT = 62, LEARNED_AT = 80, ALTAR_GONE = 116, CAVE_AT = 122, HERE_AT = 144;
-    private static final int UP_KEY = 224, UP_AT = 240, UP_DONE = UP_AT + 46;
-    private static final int RING_AT = 376, DOWN_KEY = 474, DOWN_AT = 490, DOWN_DONE = DOWN_AT + 36, BEDROCK_AT = DOWN_DONE + 12;
+    // going up, on the ride's own clock (AscendRide, TotkRide): the gathering (glow, then the helix) with the crouch at its end, the lift-off
+    // and float to the ceiling, held there through the pull and push into the swim, then through the ground and out into the ripple on top
+    private static final int UP_KEY = 214, GATHER = UP_KEY + 16, LIFT = GATHER + 44, // the ride's gathering lasts 44 ticks (AscendRide.GRAB_UP)
+            CUT = LIFT + com.botwclimb.common.ascend.AscendRide.FLOAT_TICKS;
+    private static final int ARRIVE = CUT + 20, UP_DONE = ARRIVE + 88;
+    // coming back: the marker and the sink to the waist, the twist, pulled under; out of the ceiling falling and turning, set down, the landing
+    private static final int RING_AT = UP_DONE + 50, DOWN_KEY = RING_AT + 98, DOWN_AT = DOWN_KEY + 16, TWIST = DOWN_AT + com.botwclimb.common.ascend.AscendRide.GRAB_HOME;
+    private static final int UNDER = TWIST + com.botwclimb.common.ascend.AscendRide.SINK_DELAY, EMERGE = UNDER + 8, FALL = 16, LAND = EMERGE + FALL;
+    private static final int DOWN_DONE = LAND + 38, BEDROCK_AT = DOWN_DONE + 12;
     /** The cave's ceiling: its underside, its top, and the middle of the column the player goes through. */
-    private static final float CEILING = 4f, GROUND = 6f, PX = 2.5f, PZ = 1.5f;
+    private static final float CEILING = 4f, GROUND = 6f, PX = 2.5f, PZ = 2.5f; // the column in the front row, so the ceiling's edge does not hide the head held under it
+    /** The player stands with their back to the viewer, a little turned, as the camera holds a rider. */
+    private static final float AWAY = 210f;
+    /** Feet held under the ceiling: the hands, raised over the head, at it (any higher and the ceiling's front edge hides the head). */
+    private static final float HELD = CEILING - 2.45f;
 
     public static final GuideScreen.Scene ASCEND = scene("ascend", () -> new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING), BEDROCK_AT + 100,
-            new int[] {24, CAVE_AT, UP_KEY, UP_DONE, RING_AT, DOWN_KEY, BEDROCK_AT}, (s, t) -> {
+            new int[] {24, CAVE_AT, UP_KEY, ARRIVE, RING_AT, DOWN_KEY, BEDROCK_AT}, (s, t) -> {
         // the view closes in on the altar, steps back for the cave, and follows them up and down
-        float cave = ease((t - ALTAR_GONE + 4) / 14f), up = ease((t - UP_AT - 4) / 30f) - ease((t - DOWN_AT - 2) / 30f);
+        float cave = ease((t - ALTAR_GONE + 4) / 14f), up = ease((t - CUT + 4) / 30f) - ease((t - UNDER) / 30f);
         s.view(1f - 0.2f * cave, 1.7f * cave + 1.8f * up);
         s.plate(WHITE, SNOW, t, 0);
         if (t < ALTAR_GONE) {
@@ -95,35 +106,43 @@ public final class GuideScenes {
         s.key(t, UP_KEY, PX, 3.3f, PZ, key);
         s.key(t, DOWN_KEY, PX, GROUND + 2.3f, PZ, key);
 
-        // the player: where the feet are, and how they hold themselves
-        float y = 1f, arms = 0f, crouch = 0f, legs = 0f, here = ease((t - HERE_AT) / 8f);
-        if (t >= UP_AT - 10 && t < UP_DONE) {
-            float p = (t - UP_AT) / (UP_DONE - UP_AT);
-            crouch = p < 0f ? ease((t - UP_AT + 10) / 8f) : 1f - ease((t - UP_AT) / 4f);
-            if (p >= 0f) { // up, slower through the ground, a little above it, and down onto it
-                y = p < 0.8f ? 1f + (GROUND + 0.7f - 1f) * ease(p / 0.8f) : GROUND + 0.7f * (1f - (p - 0.8f) * (p - 0.8f) / 0.04f);
-                arms = ease(p / 0.15f) * (1f - ease((p - 0.62f) / 0.25f));
-                legs = 14f * (float) Math.sin(p * 16f) * arms;
-            }
-        } else if (t >= UP_DONE && t < DOWN_AT) {
+        // the player, posed as the ride poses them: where the feet are, how far they have turned, and what the ride draws round them
+        float here = ease((t - HERE_AT) / 8f), y = 1f, turn = AWAY;
+        float[] q = com.botwclimb.client.ascend.TotkRide.lessonPose(0, -100f);
+        boolean shown = true;
+        if (t >= GATHER && t < ARRIVE) {
+            float lift = t - LIFT;
+            q = com.botwclimb.client.ascend.TotkRide.lessonPose(0, lift);
+            if (t < CUT) y = 1f + (HELD - 1f) * ease(lift / 30f); // floats up until the head meets the ceiling, and is held against it
+            else y = HELD + (GROUND - 0.8f - HELD) * ease((t - CUT) / (float) (ARRIVE - CUT)); // through the ground, swimming
+        } else if (t >= ARRIVE && t < DOWN_AT) {
             y = GROUND;
-            crouch = Math.max(1f - ease((t - UP_DONE) / 8f), ease((t - DOWN_AT + 10) / 8f));
-        } else if (t >= DOWN_AT && t < DOWN_DONE) {
-            float p = (t - DOWN_AT) / (DOWN_DONE - DOWN_AT);
-            y = GROUND - (GROUND - 1f) * p * p * (2f - p);
-            crouch = 1f - ease(p / 0.2f);
-            arms = 0.55f * ease(p / 0.3f) * (1f - ease((p - 0.8f) / 0.2f));
-        } else if (t >= DOWN_DONE) crouch = 1f - ease((t - DOWN_DONE) / 8f);
-        float py = y, a = arms, c = crouch, l = legs;
-        if (here > 0.01f) s.sized(here, PX, y, PZ, () -> s.player(PX, py, PZ, 30f, a, c, l));
-        // while they are inside the ground, their light shows on its cut face, where it stands before them as the scene is first seen
-        float lo = Math.max(y, CEILING), hi = Math.min(y + 1.9f, GROUND);
-        if (hi > lo + 0.02f) for (int i = 0; i < 4; i++) s.side(PX + 0.4f + i * 0.13f, 3.01f + i * 0.004f, PX + 1.7f - i * 0.13f, 3.01f + i * 0.004f, lo, hi, 0x1400F25A);
-        waves(s, t, UP_AT - 8, PX, 1.02f, PZ, 1.3f);
-        waves(s, t, UP_AT + 21, PX, GROUND + 0.02f, PZ, 1.4f);
-        waves(s, t, DOWN_AT, PX, GROUND + 0.02f, PZ, 1.4f);
-        waves(s, t, DOWN_DONE - 2, PX, 1.02f, PZ, 1.3f);
-        s.note(t, UP_DONE + 4, RING_AT - 8, "ascend_through", PX + 0.5f, GROUND, 3f, true);
+            q = com.botwclimb.client.ascend.TotkRide.lessonPose(1, t - ARRIVE);
+        } else if (t >= DOWN_AT && t < EMERGE) {
+            y = GROUND;
+            q = com.botwclimb.client.ascend.TotkRide.lessonPose(2, t - DOWN_AT);
+            if (t >= UNDER) q[16] += 3f * ease((t - UNDER) / 6f); // pulled under
+            shown = t < UNDER + 6;
+            float tw = Math.max(0f, t - TWIST);
+            turn = AWAY + (float) Math.toDegrees(0.7f * tw * tw / 22f); // the twist, turning faster and faster
+        } else if (t >= EMERGE && t < DOWN_DONE) {
+            float p = Math.min(1f, (t - EMERGE) / FALL), stop = com.botwclimb.client.ascend.TotkRide.LESSON_SPIN_STOP, rate = 0.4375f;
+            y = CEILING - (CEILING - 1f) * (1f - (1f - p) * (1f - p)); // drifting down the last blocks, slowing
+            float after = Math.max(0f, t - LAND), u = Math.min(after, stop);
+            float spun = rate * Math.min(t - EMERGE, FALL) + rate * (u - u * u / (2f * stop)), total = rate * FALL + rate * stop / 2f;
+            turn = AWAY + (float) Math.toDegrees(spun - total); // turning with the spiral, slowing to a stop facing away again
+            q = after < stop ? com.botwclimb.client.ascend.TotkRide.lessonPose(3, t - UNDER)
+                    : com.botwclimb.client.ascend.TotkRide.lessonPose(4, (after - stop) / com.botwclimb.client.ascend.TotkRide.LESSON_HOME_PACE);
+        }
+        float py = y, pt = turn;
+        float[] pq = q;
+        if (here > 0.01f && shown) s.sized(here, PX, y, PZ, () -> s.player(PX, py, PZ, pt, pq));
+        // inside the ground the rider shows only as the void's teal light on its cut face
+        float feet = y - q[16], lo = Math.max(feet, CEILING), hi = Math.min(feet + 1.9f, GROUND);
+        boolean inGround = t >= CUT && t < ARRIVE || t >= UNDER && t < EMERGE; // only on the way through, not waist deep on top
+        if (shown && inGround && hi > lo + 0.02f) for (int i = 0; i < 4; i++) s.side(PX - 0.35f + i * 0.1f, 3.01f + i * 0.004f, PX + 0.6f - i * 0.1f, 3.01f + i * 0.004f, lo, hi, 0x1414F0E6);
+        rideEffects(s, t);
+        s.note(t, ARRIVE + 66, RING_AT - 8, "ascend_through", PX + 0.5f, GROUND, 3f, true);
         // how far they may walk and still go back down
         float ring = ease((t - RING_AT) / 12f) * (1f - ease((t - DOWN_AT) / 8f));
         if (ring > 0.01f) {
@@ -134,6 +153,114 @@ public final class GuideScenes {
         s.cross(t, BEDROCK_AT + 6, BEDROCK_AT + 96, PX, 4.5f, 3f);
         s.note(t, BEDROCK_AT + 8, BEDROCK_AT + 94, "ascend_stops", PX + 1.2f, 4.5f, 3f, true);
     });
+
+    /** What the ride draws round the rider, from its own code: the gathering glow and helix, the ripples on top, the arrival's flames, the Descend's spiral and landing. */
+    private static void rideEffects(GuideScreen s, float t) {
+        s.solidsFirst();
+        var glow = com.botwclimb.client.ascend.TotkRide.glowType();
+        var marker = com.botwclimb.client.ascend.TotkRide.markerType();
+        float floor = 1.03f, top = GROUND + 0.03f;
+        if (t >= GATHER && t < CUT) { // going up: a glow gathers on the ground, the helix grows in round them, and they float up through it
+            float tg = t - GATHER, k = t < LIFT ? smooth((tg - 28f) / 14f) : 1f, kc = smooth((t - LIFT) / (float) (CUT - LIFT));
+            int a = t < LIFT ? (int) (150 * smooth((tg - 4f) / 24f)) : (int) (170 * (1f - kc * 0.5f));
+            float rad = t < LIFT ? 1.0f + 0.2f * (float) Math.sin(t * 0.25f) : 1.2f;
+            boolean first = t < LIFT;
+            pool(s, PX, floor, PZ, rad * 0.9375f, first ? 0x5AFFC8 : 0x46EBEB, a);
+            if (k > 0.01f) helix(s, PX, floor, PZ, t * 0.2f, k);
+        }
+        if (t >= ARRIVE - 8 && t < ARRIVE + 60) { // on top: the ripple they come up into, gone after the spring
+            float a = t - ARRIVE, grow = smooth((t - ARRIVE + 8f) / 8f), fade = 1f - smooth((a - com.botwclimb.client.ascend.TotkRide.LESSON_SPRING - 12f) / 10f);
+            ripple(s, PX, top, PZ, t, grow, fade);
+        }
+        float landed = t - ARRIVE - com.botwclimb.client.ascend.TotkRide.LESSON_LANDS;
+        if (landed >= 0f && landed < 46f) { // the flames round them once the jump has set them down
+            s.effect(marker, PX, top, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonArrival(vc, p, landed, true));
+            s.effect(glow, PX, top, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonArrival(vc, p, landed, false));
+        }
+        if (t >= DOWN_AT && t < UNDER) { // coming back: the marker they sink into, drawing in a little as they are pulled under
+            float grow = t < TWIST ? smooth((t - DOWN_AT) / 6f) : 1f - 0.15f * smooth((t - TWIST) / (float) (UNDER - TWIST));
+            ripple(s, PX, top, PZ, t, grow, 1f);
+        }
+        if (t >= EMERGE && t < LAND + 12) { // the spiral turning round them as they come down, winding away once they land
+            float k = t < LAND ? 1f : 1f - smooth((t - LAND) / 11f);
+            if (k > 0.01f) helix(s, PX, floor, PZ, t * 0.3f, k);
+        }
+        float stop = LAND + com.botwclimb.client.ascend.TotkRide.LESSON_SPIN_STOP;
+        if (t >= stop && t < DOWN_DONE + 4) { // the landing, once the turn has stopped
+            float age = 3.5f + (t - stop) / com.botwclimb.client.ascend.TotkRide.LESSON_HOME_PACE;
+            s.effect(marker, PX, floor, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonLanding(vc, p, age, true));
+            s.effect(glow, PX, floor, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonLanding(vc, p, age, false));
+        }
+    }
+
+    // The ride's helix, ground glow and ripple, drawn as the scene's own flat colour (the ride's glowing render types do not show in a menu):
+    // the same strand paths and colours as TotkRide, each strand a band with a soft wider band round it.
+
+    /** The double helix from the floor to the ceiling: two ribbons of strands winding round the rider, cyan near the ground, green above. */
+    private static void helix(GuideScreen s, float x, float y, float z, float now, float k) {
+        float height = (CEILING - y) * k, sc = 0.9375f;
+        int n = Math.max(2, (int) Math.ceil(height / 0.08f)), strands = 6, count = 0;
+        float[] q = new float[2 * strands * n * 2 * 12];
+        int[] c = new int[2 * strands * n * 2];
+        int[][] cols = {{40, 215, 95}, {110, 250, 140}, {40, 215, 95}, {20, 240, 230}, {40, 215, 95}, {110, 250, 140}};
+        for (int rib = 0; rib < 2; rib++) for (int st = 0; st < strands; st++) {
+            float side = (st - (strands - 1) / 2f) / ((strands - 1) / 2f), wd = st % 3 == 0 ? 0.035f : 0.018f;
+            float[] prev = null;
+            for (int i = 0; i <= n; i++) {
+                float yy = i * height / n, breathe = 0.5f + 0.5f * (float) Math.sin(yy * 0.7f + st * 1.9f + now * 0.1f), off = 0.7f * side * breathe;
+                float[] p = com.botwclimb.client.ascend.TotkRide.lessonStrand(rib, yy / sc, now, 0.3f * off * (rib == 0 ? 1 : -1), 0.12f * off);
+                float[] cur = {x + p[0] * sc, y + yy, z + p[1] * sc};
+                if (prev != null) {
+                    float ym = yy - height / n / 2, gk = smooth((ym - 0.2f) / 0.8f);
+                    float fade = smooth(ym / 0.4f) * smooth((height - ym) / 0.8f) * Math.min(1f, k * 3f);
+                    int r = (int) (30 + (cols[st][0] - 30) * gk), g = (int) (215 + (cols[st][1] - 215) * gk), b = (int) (255 + (cols[st][2] - 255) * gk), rgb = r << 16 | g << 8 | b;
+                    for (int layer = 0; layer < 2; layer++) {
+                        float w = layer == 0 ? wd * 3f : wd;
+                        int a = (int) ((layer == 0 ? 50 : 225) * fade);
+                        if (a < 3) continue;
+                        float[] quad = {prev[0], prev[1] - w, prev[2], prev[0], prev[1] + w, prev[2], cur[0], cur[1] + w, cur[2], cur[0], cur[1] - w, cur[2]};
+                        System.arraycopy(quad, 0, q, count * 12, 12);
+                        c[count++] = a << 24 | rgb;
+                    }
+                }
+                prev = cur;
+            }
+        }
+        s.quads(q, c, count);
+    }
+
+    /** A soft round glow lying on a surface: solid in the middle, clear at its edge. */
+    private static void pool(GuideScreen s, float x, float y, float z, float rad, int rgb, int a) {
+        if (a < 3) return;
+        for (int i = 0; i < 8; i++) {
+            float u = (i + 0.5f) / 8f;
+            int al = (int) (a * (1f - u) * (1f - u));
+            if (al >= 2) s.arc(x, y + i * 0.0005f, z, rad * i / 8f, rad * (i + 1) / 8f, 0f, 1f, al << 24 | rgb);
+        }
+    }
+
+    /** The ripple of a Descend's marker (and of a rider who came up): a teal pool, two wavering bright cyan rings, and ripples running out one after another. */
+    private static void ripple(GuideScreen s, float x, float y, float z, float now, float grow, float fade) {
+        if (grow * fade < 0.02f) return;
+        pool(s, x, y, z, 1.45f * grow, 0x1EDCD2, (int) (150 * fade * grow));
+        for (int ring = 0; ring < 2; ring++) {
+            float r = (0.55f + 0.4f * ring) * grow;
+            for (int seg = 0; seg < 16; seg++) { // thick in places and thin in others, like the edge of water
+                float w = 0.03f + 0.03f * (float) (0.5 + 0.5 * Math.sin(seg * 1.7f + now * 0.3f + ring * 2f));
+                s.arc(x, y + 0.004f, z, r - w, r + w, seg / 16f, (seg + 1) / 16f, (int) (230 * fade) << 24 | 0x78FFFA);
+            }
+        }
+        for (int i = 0; i < 4; i++) { // a new ripple every 9.5 ticks, each spreading out and fading over 38
+            float age = ((now + i * 9.5f) % 38f) / 38f, r = (0.95f + 0.6f * age) * grow;
+            int a = (int) (200 * fade * (1f - age) * Math.min(1f, age * 6f));
+            if (a > 3) s.arc(x, y + 0.006f, z, r - 0.025f, r + 0.025f, 0f, 1f, a << 24 | 0x78FFFA);
+        }
+    }
+
+    private static float smooth(float u) {
+        u = Math.max(0f, Math.min(1f, u));
+        return u * u * (3 - 2 * u);
+    }
 
     /** Three green rings running out over a surface from {@code from}, as where a rider enters or leaves the ground. */
     private static void waves(GuideScreen s, float t, float from, float x, float y, float z, float reach) {
