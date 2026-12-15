@@ -14,6 +14,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -29,11 +30,20 @@ import java.util.Locale;
  * The stamina altar screen. Nothing physically moves: you pick items from your inventory into nine offering slots (click
  * an empty slot to open a scrolling list of what you can offer), see the total against the price, and the server takes
  * the items when you confirm. Click a filled slot to take an item back out of the offer. At the last upgrade the same
- * screen lets you take leftover credit back as an item of your choice. A second page, Ascend, has one slot that wants an
- * Echo Shard: offering it teaches the ability.
+ * screen lets you take leftover credit back as an item of your choice. A second page, Ascend, teaches that ability for one
+ * Echo Shard. Everything on a page is spaced the same (PAD) from the tabs down to the panel's foot; switching pages slides it.
  */
 public class AltarScreen extends Screen {
-    private static final int W = 190, H = 224, GRID_Y = 116, SLOT = 22, GAP = 2, REFUND_Y = 128, MIN_H = 176; // H is the height while upgrades are left; a finished altar needs far less
+    // PAD is the one gap everywhere: tabs to wheel, wheel to text, text to slots, slots to button, button to the foot
+    private static final int W = 190, PAD = 12, TABS_END = 21, SLOT = 22, GAP = 2;
+    private static final float WHEEL_S = 0.9f;
+    private static final int WHEEL_R = Math.round(StaminaHud.RINGS[2][1] * WHEEL_S), WHEEL_Y = TABS_END + PAD + WHEEL_R;
+    private static final int SUMMARY_Y = WHEEL_Y + WHEEL_R + PAD, GRID_Y = SUMMARY_Y + 28 + PAD, BUTTON_H = 18;
+    private static final int H = GRID_Y + 3 * SLOT + 2 * GAP + PAD + BUTTON_H + PAD; // while upgrades are left; a finished altar needs far less
+    private static final int MAXED_TEXT_Y = SUMMARY_Y, MAXED_LINE2 = MAXED_TEXT_Y + 15, CREDIT_Y = MAXED_LINE2 + 14, REFUND_Y = CREDIT_Y + 25;
+    private static final int RING_R = 28, RING_Y = TABS_END + PAD + RING_R, NAME_Y = RING_Y + RING_R + PAD;
+    private static final ResourceLocation ICON = ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "textures/gui/ascend_icon.png"),
+            ICON_DIM = ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "textures/gui/ascend_icon_dim.png");
     // a darker tone than before; the vignette at the panel's edges is drawn in vignette()
     private static final int TEXT = 0xFFD2D8E0, MUTED = 0xFF7D8694, BRIGHT = 0xFFEDF1F6, GREEN = 0xFF00F25A, GREY = com.botwclimb.client.GlassUi.QUIET, AMBER = 0xFFFFD34D, DANGER = 0xFFFF6B5B;
     private static final int ROW_H = 16, ROWS = 5, PW = 170, PH = 16 + ROWS * ROW_H + 4;
@@ -49,8 +59,9 @@ public class AltarScreen extends Screen {
     private int refundScroll;
     private String message = "";
     private boolean ascendPage;
-    private boolean shardPlaced;    // an Echo Shard sits in the Ascend page's slot
     private long learnedAt = -1;    // when it was learned just now, for the rings closing and the lesson that follows
+    private long switchedAt = -1;   // when the page last changed, for the slide
+    private float fromH;            // the panel's height then, which it grows or shrinks from
 
     /** One offering slot: which inventory slot, how many, what one is worth. */
     private record AltarOffer(int invSlot, int count, float unit, ItemStack icon) {}
@@ -70,7 +81,6 @@ public class AltarScreen extends Screen {
 
     public void onResult(AltarResultPayload r) {
         if (r.ok() && r.reason().equals("ascend")) {
-            shardPlaced = false;
             message = "";
             learnedAt = net.minecraft.Util.getMillis();
             Minecraft.getInstance().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(BotwClimb.SOUND_RIDE_ARRIVE_RIDER.get(), 1f));
@@ -133,13 +143,33 @@ public class AltarScreen extends Screen {
 
     /** The whole panel: while upgrades are left it holds the nine slots; when everything is bought it shrinks to what is left to show. */
     private int panelHeight() {
-        if (ascendPage) return Math.max(MIN_H, maxed() ? 0 : H);
+        return ascendPage ? ascendHeight() : staminaHeight();
+    }
+
+    private int staminaHeight() {
         if (!maxed()) return H;
-        return credit() > 0.01f ? 176 : 106; // with leftover credit the refund list is shown too
+        return credit() > 0.01f ? REFUND_Y + 2 * ROW_H + PAD : MAXED_LINE2 + 9 + PAD; // with leftover credit the refund list is shown too
+    }
+
+    private int ascendHeight() {
+        int end = textY() + 10 * ascendText().size() - 1 + PAD;
+        return learned() ? end : end + BUTTON_H + PAD;
+    }
+
+    /** The panel as drawn: while the page changes it grows or shrinks to the new one. */
+    private float shownHeight() {
+        float p = switchProgress();
+        return fromH + (panelHeight() - fromH) * p;
+    }
+
+    private float switchProgress() {
+        if (switchedAt < 0) return 1f;
+        float p = Mth.clamp((net.minecraft.Util.getMillis() - switchedAt) / 260f, 0f, 1f);
+        return 1f - (1f - p) * (1f - p) * (1f - p); // eased out
     }
 
     private int top() {
-        return (height - Math.max(MIN_H, panelHeight())) / 2; // the same for both pages, so the tabs stay put
+        return (height - Math.max(staminaHeight(), ascendHeight())) / 2; // the same for both pages, so the tabs stay put
     }
 
     private int slotX(int i) {
@@ -155,7 +185,7 @@ public class AltarScreen extends Screen {
     }
 
     private int buttonY() {
-        return top() + panelHeight() - 26;
+        return top() + panelHeight() - PAD - BUTTON_H;
     }
 
     private int buttonW() {
@@ -178,23 +208,37 @@ public class AltarScreen extends Screen {
         //? if <1.21.6
         renderBackground(g, mx, my, pt); // from 1.21.6 the game draws the background itself first (twice blurs twice, which crashes)
         int x = left(), y = top();
-        int ph = panelHeight();
+        float p = switchProgress();
+        int ph = Math.round(shownHeight());
         com.botwclimb.client.GlassUi.panel(g, x, y, W, ph);
         int u = upgrades();
-        drawTabs(g, mx, my);
-        if (ascendPage) {
-            drawAscend(g, mx, my);
-            return;
+        drawTabs(g, mx, my, p);
+        boolean sliding = p < 1f; // the new page slides in from the side of its tab, clipped to the panel
+        if (sliding) {
+            g.enableScissor(x + 1, y + TABS_END, x + W - 1, y + ph - 1);
+            com.botwclimb.client.ClientCompat.pushPose(g);
+            com.botwclimb.client.ClientCompat.translate(g, (ascendPage ? 1 : -1) * 24f * (1f - p), 0, 0);
         }
-        String right = maxed() ? Component.translatable("gui.botwclimb.altar.maxed").getString()
-                : Component.translatable("gui.botwclimb.altar.upgrade", u + 1, ClimbConstants.STAMINA_MAX_UPGRADES).getString();
-        g.drawString(font, right, x + W - 12 - font.width(right), y + 10, maxed() ? GREEN : MUTED, false);
+        if (ascendPage) drawAscend(g, mx, my);
+        else drawStamina(g, mx, my, u);
+        if (sliding) {
+            com.botwclimb.client.ClientCompat.popPose(g);
+            g.disableScissor();
+        }
+    }
+
+    private void drawStamina(GuiGraphics g, int mx, int my, int u) {
+        int x = left(), y = top();
+        if (!maxed()) {
+            String right = Component.translatable("gui.botwclimb.altar.upgrade", u + 1, ClimbConstants.STAMINA_MAX_UPGRADES).getString();
+            g.drawString(font, right, x + W - 12 - font.width(right), y + 10, MUTED, false);
+        }
 
         drawSlots(g, mx, my);
         drawSummary(g);
         drawWheel(g, u);
         if (!maxed()) drawButton(g, mx, my); // nothing left to press once everything is bought
-        if (!message.isEmpty()) g.drawString(font, trim(message, W - 24), x + 12, y + 91, DANGER, false);
+        if (!message.isEmpty()) g.drawString(font, trim(message, W - 24), x + 12, y + SUMMARY_Y + 19, DANGER, false);
         if (pickerFor >= 0) drawPicker(g, mx, my);
         else if (maxed() && credit() > 0.01f) drawRefund(g, mx, my);
         drawSlotTooltip(g, mx, my);
@@ -223,22 +267,25 @@ public class AltarScreen extends Screen {
         return 0.5f + 0.5f * (float) Math.sin(net.minecraft.Util.getMillis() / 450.0);
     }
 
-    private void drawTabs(GuiGraphics g, int mx, int my) {
+    private void drawTabs(GuiGraphics g, int mx, int my, float p) {
         for (int i = 0; i < 2; i++) {
             boolean on = (i == 1) == ascendPage;
-            int tx = tabX(i), w = font.width(tab(i)), y = top() + 10;
-            g.drawString(font, tab(i), tx, y, on ? BRIGHT : overTab(mx, my, i) ? TEXT : MUTED, false);
-            if (on) g.fill(tx, y + 10, tx + w, y + 11, GREEN);
-            else if (i == 1 && !learned()) g.fill(tx + w + 2, y, tx + w + 5, y + 3, fade(GREEN, 0.35f + 0.65f * pulse())); // something to learn here
+            g.drawString(font, tab(i), tabX(i), top() + 10, on ? BRIGHT : overTab(mx, my, i) ? TEXT : MUTED, false);
         }
+        int to = ascendPage ? 1 : 0, from = 1 - to; // the underline glides to the page picked
+        float ux = tabX(from) + (tabX(to) - tabX(from)) * p, uw = font.width(tab(from)) + (font.width(tab(to)) - font.width(tab(from))) * p;
+        if (switchedAt < 0) { ux = tabX(to); uw = font.width(tab(to)); }
+        g.fill(Math.round(ux), top() + 20, Math.round(ux + uw), top() + 21, GREEN);
     }
 
-    private int ringY() {
-        return top() + 66 + (panelHeight() - MIN_H) / 3;
+    private int textY() {
+        return NAME_Y + 13;
     }
 
-    private boolean overShardSlot(double mx, double my) {
-        return over(mx, my, left() + W / 2 - SLOT / 2, ringY() - SLOT / 2, SLOT, SLOT);
+    private List<net.minecraft.util.FormattedCharSequence> ascendText() {
+        Component text = learned() ? Component.translatable("gui.botwclimb.altar.ascend.use", com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage())
+                : Component.translatable("gui.botwclimb.altar.ascend.about");
+        return font.split(text, W - 28);
     }
 
     private boolean overHelp(double mx, double my) {
@@ -250,58 +297,53 @@ public class AltarScreen extends Screen {
         return false;
     }
 
-    /** One glowing slot that wants an Echo Shard; once learned, the rings are closed and it says how to use it. */
+    /** The Ascend icon in glowing rings; once learned, the rings are closed and it says how to use it. The button is grey without an Echo Shard. */
     private void drawAscend(GuiGraphics g, int mx, int my) {
-        boolean known = learned();
-        if (shardPlaced && !hasShard()) shardPlaced = false;
-        int cx = left() + W / 2, cy = ringY(), x = left();
-        ItemStack shard = new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING);
+        boolean known = learned(), can = !known && hasShard();
+        int cx = left() + W / 2, cy = top() + RING_Y, x = left();
         float since = learnedAt < 0 ? 10f : (net.minecraft.Util.getMillis() - learnedAt) / 1000f;
         float closed = known ? Mth.clamp(since / 0.9f, 0f, 1f) : 0f;
         closed = closed * closed * (3 - 2 * closed);
-        float glow = known ? 1f : shardPlaced ? 0.9f : 0.3f + 0.35f * pulse();
+        float glow = known ? 1f : can ? 0.45f + 0.45f * pulse() : 0.25f;
         Matrix4f m = com.botwclimb.client.GuiShapes.pose(g);
         StaminaHud.beginDraw(Minecraft.getInstance(), g);
-        for (int i = 0; i < 7; i++) StaminaHud.ring(m, cx, cy, 18f + i * 2.4f, 21f + i * 2.4f, 0f, 1f, 0x00F25A, 0.13f * glow * (1f - i / 7f)); // the soft light round the slot
+        for (int i = 0; i < 7; i++) StaminaHud.ring(m, cx, cy, 18f + i * 2.4f, 21f + i * 2.4f, 0f, 1f, 0x00F25A, 0.13f * glow * (1f - i / 7f)); // the soft light round the icon
         StaminaHud.ring(m, cx, cy, 20f, 22.5f, 0f, 1f, 0x175126, 1f);
-        StaminaHud.ring(m, cx, cy, 26f, 28f, 0f, 1f, 0x175126, 1f);
+        StaminaHud.ring(m, cx, cy, RING_R - 2f, RING_R, 0f, 1f, 0x175126, 1f);
         StaminaHud.ring(m, cx, cy, 20f, 22.5f, 0f, known ? closed : 1f, 0x00F25A, known ? 1f : glow * 0.7f);
-        if (known) StaminaHud.ring(m, cx, cy, 26f, 28f, 0f, closed, 0x00F25A, 1f);
+        if (known) StaminaHud.ring(m, cx, cy, RING_R - 2f, RING_R, 0f, closed, 0x00F25A, 1f);
         if (since < 1.6f && since > 0.7f) { // a wave running out as they close
             float p = (since - 0.7f) / 0.9f;
             StaminaHud.ring(m, cx, cy, 28f + 34f * p, 30f + 34f * p, 0f, 1f, 0x00F25A, 0.6f * (1f - p));
         }
         StaminaHud.endDraw();
-        boolean hover = !known && overShardSlot(mx, my);
-        int sx = cx - SLOT / 2, sy = cy - SLOT / 2;
-        com.botwclimb.client.GlassUi.well(g, sx, sy, SLOT, SLOT, hover, known || shardPlaced);
-        g.renderItem(shard, sx + 3, sy + 3);
-        if (!known && !shardPlaced) { // what it wants, as a shadow
-            com.botwclimb.client.ClientCompat.pushPose(g);
-            com.botwclimb.client.ClientCompat.translate(g, 0, 0, 200);
-            g.fill(sx + 1, sy + 1, sx + SLOT - 1, sy + SLOT - 1, 0xA0141A20);
-            com.botwclimb.client.ClientCompat.popPose(g);
-        }
+        com.botwclimb.client.ClientCompat.blit(g, known ? ICON : ICON_DIM, cx - 16, cy - 16, 32, 32, 0, 0, 32, 32, 32, 32);
 
-        int ty = cy + 40;
-        g.drawCenteredString(font, known ? Component.translatable("gui.botwclimb.altar.ascend.learned") : shard.getHoverName(), cx, ty, known ? GREEN : BRIGHT);
-        Component text = known ? Component.translatable("gui.botwclimb.altar.ascend.use", com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage())
-                : Component.translatable("gui.botwclimb.altar.ascend.about");
-        int ly = ty + 13;
-        for (var line : font.split(text, W - 28)) {
+        int ty = top() + NAME_Y;
+        g.drawCenteredString(font, Component.translatable(known ? "gui.botwclimb.altar.ascend.learned" : "gui.botwclimb.altar.tab.ascend"), cx, ty, known ? GREEN : BRIGHT);
+        int ly = top() + textY();
+        for (var line : ascendText()) {
             g.drawString(font, line, cx - font.width(line) / 2, ly, MUTED, false);
             ly += 10;
         }
-        if (!message.isEmpty()) g.drawCenteredString(font, Component.literal(message), cx, buttonY() - 12, DANGER);
         boolean help = overHelp(mx, my);
         com.botwclimb.client.GlassUi.well(g, x + W - 26, top() + 7, 14, 14, help, false);
         g.drawString(font, "?", x + W - 21, top() + 10, help ? BRIGHT : MUTED, false);
         if (!known) {
-            com.botwclimb.client.GlassUi.button(g, buttonX(), buttonY(), buttonW(), 18, over(mx, my, buttonX(), buttonY(), buttonW(), 18), shardPlaced);
-            g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.ascend.button"), cx, buttonY() + 5, shardPlaced ? 0xFFFFFFFF : 0xFF7F8998);
+            boolean hover = over(mx, my, buttonX(), buttonY(), buttonW(), BUTTON_H);
+            com.botwclimb.client.GlassUi.button(g, buttonX(), buttonY(), buttonW(), BUTTON_H, hover, can);
+            Component label = Component.translatable("gui.botwclimb.altar.ascend.button");
+            int lw = font.width(label) + 14, lx = cx - lw / 2; // the shard it costs, then the words
+            ItemStack shard = new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING);
+            com.botwclimb.client.ClientCompat.pushPose(g);
+            com.botwclimb.client.ClientCompat.translate(g, lx, buttonY() + 4, 0);
+            com.botwclimb.client.ClientCompat.scale(g, 0.625f, 0.625f);
+            g.renderItem(shard, 0, 0);
+            com.botwclimb.client.ClientCompat.popPose(g);
+            g.drawString(font, label, lx + 14, buttonY() + 5, can ? 0xFFFFFFFF : 0xFF7F8998, false);
+            if (hover && !can) g.renderTooltip(font, List.of(Component.translatable("gui.botwclimb.altar.ascend.none"),
+                    Component.translatable("gui.botwclimb.altar.ascend.where").withStyle(net.minecraft.ChatFormatting.GRAY)), java.util.Optional.empty(), mx, my);
         }
-        if (hover) g.renderTooltip(font, List.of(shard.getHoverName(), Component.translatable(shardPlaced ? "gui.botwclimb.altar.ascend.remove" : hasShard() ? "gui.botwclimb.altar.ascend.place"
-                : "gui.botwclimb.altar.ascend.where").withStyle(net.minecraft.ChatFormatting.GRAY)), java.util.Optional.empty(), mx, my);
         if (learnedAt >= 0 && since > 1.9f) { // just learned: the lesson, once
             learnedAt = -1;
             lesson();
@@ -315,6 +357,9 @@ public class AltarScreen extends Screen {
     /** A click on the tabs or the Ascend page; false when it is the stamina page's. */
     private boolean clickPages(double mx, double my, int button) {
         if (button == 0) for (int i = 0; i < 2; i++) if (overTab(mx, my, i)) {
+            if ((i == 1) == ascendPage) return true;
+            fromH = shownHeight();
+            switchedAt = net.minecraft.Util.getMillis();
             ascendPage = i == 1;
             pickerFor = -1;
             message = "";
@@ -322,12 +367,14 @@ public class AltarScreen extends Screen {
         }
         if (!ascendPage) return false;
         if (button == 0 && overHelp(mx, my)) lesson();
-        else if (!learned() && overShardSlot(mx, my)) {
-            shardPlaced = !shardPlaced && button == 0 && hasShard();
-            message = shardPlaced || hasShard() ? "" : Component.translatable("gui.botwclimb.altar.err.no_shard").getString();
-        } else if (button == 0 && shardPlaced && !learned() && over(mx, my, buttonX(), buttonY(), buttonW(), 18))
+        else if (button == 0 && !learned() && learnedAt < 0 && hasShard() && over(mx, my, buttonX(), buttonY(), buttonW(), BUTTON_H))
             com.botwclimb.client.ClientCompat.sendToServer(new com.botwclimb.network.AltarLearnPayload(pos));
         return true;
+    }
+
+    /** Where the Ascend page's button is (dev tooling). */
+    public double[] learnButtonCentre() {
+        return new double[] {buttonX() + buttonW() / 2.0, buttonY() + BUTTON_H / 2.0};
     }
 
     /** Opens on the Ascend page (dev tooling). */
@@ -370,7 +417,7 @@ public class AltarScreen extends Screen {
     }
 
     private void drawSummary(GuiGraphics g) {
-        int x = left() + 12, w = W - 24, y = top() + 72;
+        int x = left() + 12, w = W - 24, y = top() + SUMMARY_Y;
         if (maxed()) {
             int cx = left() + W / 2, top = top();
             // "2,250 Stamina capacity" on one line, both the same size and on the same baseline, the pair centred as one
@@ -378,12 +425,13 @@ public class AltarScreen extends Screen {
             float k = 1.25f, gap = 5f;
             float total = (font.width("2,250") + gap + font.width(label)) * k;
             com.botwclimb.client.ClientCompat.pushPose(g);
-            com.botwclimb.client.ClientCompat.translate(g, cx - total / 2f, top + 82, 0);
+            com.botwclimb.client.ClientCompat.translate(g, cx - total / 2f, top + MAXED_TEXT_Y, 0);
             com.botwclimb.client.ClientCompat.scale(g, k, k);
             g.drawString(font, "2,250", 0, 0, BRIGHT, false);
             g.drawString(font, label, (int) (font.width("2,250") + gap), 0, MUTED, false);
             com.botwclimb.client.ClientCompat.popPose(g);
-            if (credit() > 0.01f) g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.credit", fmt(credit())), cx, top + 100, MUTED);
+            g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.maxed"), cx, top + MAXED_LINE2, GREEN);
+            if (credit() > 0.01f) g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.credit", fmt(credit())), cx, top + CREDIT_Y, MUTED);
             return;
         }
         double price = AltarRules.price(upgrades()), offered = offeredTotal(), cr = credit();
@@ -395,12 +443,15 @@ public class AltarScreen extends Screen {
         g.fill(x, y + 11, x + (int) (w * frac), y + 15, GREEN);
         double need = price - cr - offered;
         if (need > 0.0001 && message.isEmpty()) g.drawString(font, Component.translatable("gui.botwclimb.altar.needed", fmt(need)), x, y + 19, MUTED, false);
-        if (cr > 0.001) g.drawString(font, Component.translatable("gui.botwclimb.altar.credit", fmt(cr)), x, y + 30, MUTED, false); // its own line, so it never runs into the note above
+        if (cr > 0.001) { // on the same line, at the right, so the slots keep their place
+            String c = Component.translatable("gui.botwclimb.altar.credit_short", fmt(cr)).getString();
+            g.drawString(font, c, x + w - font.width(c), y + 19, MUTED, false);
+        }
     }
 
     private void drawWheel(GuiGraphics g, int u) {
         Minecraft mc = Minecraft.getInstance();
-        float cx = left() + W / 2f, cy = top() + (maxed() ? 46 : 44), s = 0.9f; // fits between the title row and the offered line, even with every wheel
+        float cx = left() + W / 2f, cy = top() + WHEEL_Y, s = WHEEL_S;
         Matrix4f m = com.botwclimb.client.GuiShapes.pose(g);
         StaminaHud.beginDraw(mc, g);
         float[][] radii = StaminaHud.RINGS; // the same rings as in the game

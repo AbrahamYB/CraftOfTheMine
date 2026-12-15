@@ -208,15 +208,14 @@ public final class AutoShots {
         if (i == 5) com.botwclimb.client.ClientCompat.sendToServer(new com.botwclimb.network.AscendPayload());
         if (i == 12) snap("ui_15_unknown.png");
         var screen = mc.screen;
-        int cx = screen == null ? 0 : screen.width / 2, top = screen == null ? 0 : (screen.height - 224) / 2;
         if (i == 14) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition().above(3)).showAscend());
         if (screen instanceof com.botwclimb.client.altar.AltarScreen altar) {
-            if (i == 18) altar.mouseClicked(cx, top + 82, 0); // no shard yet
+            double[] b = altar.learnButtonCentre();
+            if (i == 18) altar.mouseClicked(b[0], b[1], 0); // no shard yet: the button is grey and does nothing
             if (i == 21) snap("ui_16_no_shard.png");
             if (i == 22) server.execute(() -> player().getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ECHO_SHARD, 2)));
-            if (i == 30) altar.mouseClicked(cx, top + 82, 0);
-            if (i == 33) snap("ui_17_placed.png");
-            if (i == 35) altar.mouseClicked(cx, top + 207, 0);
+            if (i == 30) snap("ui_17_has_shard.png");
+            if (i == 35) altar.mouseClicked(b[0], b[1], 0);
             if (i == 58) snap("ui_18_learning.png");
         }
         if (i == 120) {
