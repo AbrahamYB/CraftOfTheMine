@@ -262,11 +262,6 @@ public class AltarScreen extends Screen {
         return over(mx, my, tabX(i) - 4, top() + 6, font.width(tab(i)) + 8, 17);
     }
 
-    /** A slow pulse, 0 to 1: what still waits for an offering. */
-    private static float pulse() {
-        return 0.5f + 0.5f * (float) Math.sin(net.minecraft.Util.getMillis() / 450.0);
-    }
-
     private void drawTabs(GuiGraphics g, int mx, int my, float p) {
         for (int i = 0; i < 2; i++) {
             boolean on = (i == 1) == ascendPage;
@@ -297,27 +292,15 @@ public class AltarScreen extends Screen {
         return false;
     }
 
-    /** The Ascend icon in glowing rings; once learned, the rings are closed and it says how to use it. The button is grey without an Echo Shard. */
+    /** The Ascend icon, dim until learned; then it says how to use it. The button is grey without an Echo Shard. */
     private void drawAscend(GuiGraphics g, int mx, int my) {
         boolean known = learned(), can = !known && hasShard();
         int cx = left() + W / 2, cy = top() + RING_Y, x = left();
         float since = learnedAt < 0 ? 10f : (net.minecraft.Util.getMillis() - learnedAt) / 1000f;
-        float closed = known ? Mth.clamp(since / 0.9f, 0f, 1f) : 0f;
-        closed = closed * closed * (3 - 2 * closed);
-        float glow = known ? 1f : can ? 0.45f + 0.45f * pulse() : 0.25f;
-        Matrix4f m = com.botwclimb.client.GuiShapes.pose(g);
-        StaminaHud.beginDraw(Minecraft.getInstance(), g);
-        for (int i = 0; i < 7; i++) StaminaHud.ring(m, cx, cy, 18f + i * 2.4f, 21f + i * 2.4f, 0f, 1f, 0x00F25A, 0.13f * glow * (1f - i / 7f)); // the soft light round the icon
-        StaminaHud.ring(m, cx, cy, 20f, 22.5f, 0f, 1f, 0x175126, 1f);
-        StaminaHud.ring(m, cx, cy, RING_R - 2f, RING_R, 0f, 1f, 0x175126, 1f);
-        StaminaHud.ring(m, cx, cy, 20f, 22.5f, 0f, known ? closed : 1f, 0x00F25A, known ? 1f : glow * 0.7f);
-        if (known) StaminaHud.ring(m, cx, cy, RING_R - 2f, RING_R, 0f, closed, 0x00F25A, 1f);
-        if (since < 1.6f && since > 0.7f) { // a wave running out as they close
-            float p = (since - 0.7f) / 0.9f;
-            StaminaHud.ring(m, cx, cy, 28f + 34f * p, 30f + 34f * p, 0f, 1f, 0x00F25A, 0.6f * (1f - p));
-        }
-        StaminaHud.endDraw();
-        com.botwclimb.client.ClientCompat.blit(g, known ? ICON : ICON_DIM, cx - 16, cy - 16, 32, 32, 0, 0, 32, 32, 32, 32);
+        // the icon alone, filling the space (the rings are the stamina wheel's, not this page's); just learned, it pops once
+        float pop = since < 0.9f ? 1f + 0.15f * (float) Math.sin(since / 0.9f * Math.PI) : 1f;
+        int size = Math.round(2 * RING_R * pop);
+        com.botwclimb.client.ClientCompat.blit(g, known ? ICON : ICON_DIM, cx - size / 2, cy - size / 2, size, size, 0, 0, 256, 256, 256, 256);
 
         int ty = top() + NAME_Y;
         g.drawCenteredString(font, Component.translatable(known ? "gui.botwclimb.altar.ascend.learned" : "gui.botwclimb.altar.tab.ascend"), cx, ty, known ? GREEN : BRIGHT);
