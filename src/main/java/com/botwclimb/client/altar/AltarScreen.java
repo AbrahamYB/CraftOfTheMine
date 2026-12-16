@@ -332,14 +332,14 @@ public class AltarScreen extends Screen {
             boolean hover = over(mx, my, buttonX(), buttonY(), buttonW(), BUTTON_H);
             com.botwclimb.client.GlassUi.button(g, buttonX(), buttonY(), buttonW(), BUTTON_H, hover, can);
             Component label = Component.translatable("gui.botwclimb.altar.ascend.button");
-            int lw = font.width(label) + 14, lx = cx - lw / 2; // the shard it costs, then the words
+            int lw = font.width(label) + 14, lx = cx - lw / 2; // the words, then the shard it costs
             ItemStack shard = new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING);
             com.botwclimb.client.ClientCompat.pushPose(g);
-            com.botwclimb.client.ClientCompat.translate(g, lx, buttonY() + 4, 0);
+            com.botwclimb.client.ClientCompat.translate(g, lx + lw - 10, buttonY() + 4, 0);
             com.botwclimb.client.ClientCompat.scale(g, 0.625f, 0.625f);
             g.renderItem(shard, 0, 0);
             com.botwclimb.client.ClientCompat.popPose(g);
-            g.drawString(font, label, lx + 14, buttonY() + 5, can ? 0xFFFFFFFF : 0xFF7F8998, false);
+            g.drawString(font, label, lx, buttonY() + 5, can ? 0xFFFFFFFF : 0xFF7F8998, false);
             if (hover && !can) g.renderTooltip(font, List.of(Component.translatable("gui.botwclimb.altar.ascend.none"),
                     Component.translatable("gui.botwclimb.altar.ascend.where").withStyle(net.minecraft.ChatFormatting.GRAY)), java.util.Optional.empty(), mx, my);
         }
