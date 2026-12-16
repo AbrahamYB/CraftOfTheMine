@@ -216,6 +216,9 @@ public final class AutoShots {
             if (i == 22) server.execute(() -> player().getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ECHO_SHARD, 2)));
             if (i == 30) snap("ui_17_has_shard.png");
             if (i == 35) altar.mouseClicked(b[0], b[1], 0);
+            if (i == 40) snap("ui_18a_learning.png"); // the words changing over
+            if (i == 45) snap("ui_18b_learning.png");
+            if (i == 49) snap("ui_18c_learning.png");
             if (i == 58) snap("ui_18_learning.png");
         }
         if (i == 120) {

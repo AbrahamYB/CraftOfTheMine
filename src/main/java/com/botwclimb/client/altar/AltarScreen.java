@@ -62,6 +62,7 @@ public class AltarScreen extends Screen {
     private long learnedAt = -1;    // when it was learned just now, for the rings closing and the lesson that follows
     private long switchedAt = -1;   // when the page last changed, for the slide
     private float fromH;            // the panel's height then, which it grows or shrinks from
+    private long resizedAt = -1;    // when the panel last began growing or shrinking (a page change, or Ascend just learned)
 
     /** One offering slot: which inventory slot, how many, what one is worth. */
     private record AltarOffer(int invSlot, int count, float unit, ItemStack icon) {}
@@ -82,7 +83,9 @@ public class AltarScreen extends Screen {
     public void onResult(AltarResultPayload r) {
         if (r.ok() && r.reason().equals("ascend")) {
             message = "";
+            fromH = ascendHeight(false); // the button goes: the panel shrinks from the page as it was (learned is already set by now)
             learnedAt = net.minecraft.Util.getMillis();
+            resizedAt = learnedAt + 600; // once the new words are in
             Minecraft.getInstance().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(BotwClimb.SOUND_RIDE_ARRIVE_RIDER.get(), 1f));
         } else if (r.ok()) {
             java.util.Arrays.fill(offer, null);
@@ -152,14 +155,24 @@ public class AltarScreen extends Screen {
     }
 
     private int ascendHeight() {
-        int end = textY() + 10 * ascendText().size() - 1 + PAD;
-        return learned() ? end : end + BUTTON_H + PAD;
+        return ascendHeight(learned());
+    }
+
+    private int ascendHeight(boolean known) {
+        int end = textY() + 10 * ascendText(known).size() - 1 + PAD;
+        return known ? end : end + BUTTON_H + PAD;
     }
 
     /** The panel as drawn: while the page changes it grows or shrinks to the new one. */
     private float shownHeight() {
-        float p = switchProgress();
+        float p = resizeProgress();
         return fromH + (panelHeight() - fromH) * p;
+    }
+
+    private float resizeProgress() {
+        if (resizedAt < 0) return 1f;
+        float p = Mth.clamp((net.minecraft.Util.getMillis() - resizedAt) / 320f, 0f, 1f);
+        return 1f - (1f - p) * (1f - p) * (1f - p);
     }
 
     private float switchProgress() {
@@ -278,7 +291,11 @@ public class AltarScreen extends Screen {
     }
 
     private List<net.minecraft.util.FormattedCharSequence> ascendText() {
-        Component text = learned() ? Component.translatable("gui.botwclimb.altar.ascend.use", com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage())
+        return ascendText(learned());
+    }
+
+    private List<net.minecraft.util.FormattedCharSequence> ascendText(boolean known) {
+        Component text = known ? Component.translatable("gui.botwclimb.altar.ascend.use", com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage())
                 : Component.translatable("gui.botwclimb.altar.ascend.about");
         return font.split(text, W - 28);
     }
@@ -302,13 +319,12 @@ public class AltarScreen extends Screen {
         int size = Math.round(2 * RING_R * pop);
         com.botwclimb.client.ClientCompat.blit(g, known ? ICON : ICON_DIM, cx - size / 2, cy - size / 2, size, size, 0, 0, 256, 256, 256, 256);
 
-        int ty = top() + NAME_Y;
-        g.drawCenteredString(font, Component.translatable(known ? "gui.botwclimb.altar.ascend.learned" : "gui.botwclimb.altar.tab.ascend"), cx, ty, known ? GREEN : BRIGHT);
-        int ly = top() + textY();
-        for (var line : ascendText()) {
-            g.drawString(font, line, cx - font.width(line) / 2, ly, MUTED, false);
-            ly += 10;
-        }
+        // just learned: the old words lift away and fade as "Ascend learned" and how to use it rise into their place
+        float out = learnedAt < 0 ? 1f : Mth.clamp((since - 0.15f) / 0.25f, 0f, 1f), in = learnedAt < 0 ? 1f : Mth.clamp((since - 0.4f) / 0.3f, 0f, 1f);
+        out = out * out * (3 - 2 * out);
+        in = in * in * (3 - 2 * in);
+        if (known && out < 1f) words(g, cx, false, 1f - out, -6f * out); // first the old ones go
+        words(g, cx, known, known ? in : 1f, known ? 6f * (1f - in) : 0f); // then the new ones come
         boolean help = overHelp(mx, my);
         com.botwclimb.client.GlassUi.well(g, x + W - 26, top() + 7, 14, 14, help, false);
         g.drawString(font, "?", x + W - 21, top() + 10, help ? BRIGHT : MUTED, false);
@@ -333,6 +349,20 @@ public class AltarScreen extends Screen {
         }
     }
 
+    /** The page's name and its words, faded by {@code a} and moved down by {@code dy} pixels. */
+    private void words(GuiGraphics g, int cx, boolean known, float a, float dy) {
+        if (a < 0.03f) return; // the font draws a colour this see-through as solid
+        com.botwclimb.client.ClientCompat.pushPose(g);
+        com.botwclimb.client.ClientCompat.translate(g, 0, dy, 0);
+        g.drawCenteredString(font, Component.translatable(known ? "gui.botwclimb.altar.ascend.learned" : "gui.botwclimb.altar.tab.ascend"), cx, top() + NAME_Y, fade(known ? GREEN : BRIGHT, a));
+        int ly = top() + textY();
+        for (var line : ascendText(known)) {
+            g.drawString(font, line, cx - font.width(line) / 2, ly, fade(MUTED, a), false);
+            ly += 10;
+        }
+        com.botwclimb.client.ClientCompat.popPose(g);
+    }
+
     private void lesson() {
         Minecraft.getInstance().setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), com.botwclimb.client.guide.GuideScenes.ASCEND_INDEX, this));
     }
@@ -342,7 +372,7 @@ public class AltarScreen extends Screen {
         if (button == 0) for (int i = 0; i < 2; i++) if (overTab(mx, my, i)) {
             if ((i == 1) == ascendPage) return true;
             fromH = shownHeight();
-            switchedAt = net.minecraft.Util.getMillis();
+            switchedAt = resizedAt = net.minecraft.Util.getMillis();
             ascendPage = i == 1;
             pickerFor = -1;
             message = "";
