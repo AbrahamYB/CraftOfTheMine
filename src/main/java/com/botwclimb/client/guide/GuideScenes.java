@@ -66,17 +66,18 @@ public final class GuideScenes {
     private static final int UNDER = TWIST + com.botwclimb.common.ascend.AscendRide.SINK_DELAY, EMERGE = UNDER + 8, FALL = 16, LAND = EMERGE + FALL;
     private static final int DOWN_DONE = LAND + 38, BEDROCK_AT = DOWN_DONE + 12;
     /** The cave's ceiling: its underside, its top, and the middle of the column the player goes through. */
-    private static final float CEILING = 4f, GROUND = 6f, PX = 2.5f, PZ = 2.5f; // the column in the front row, so the ceiling's edge does not hide the head held under it
+    private static final float CEILING = 4f, GROUND = 6f, PX = 2.5f, PZ = 2.68f; // the column in the front row, the head just inside its edge, so the edge does not hide the head held against it
     /** The player stands with their back to the viewer, a little turned, as the camera holds a rider. */
     private static final float AWAY = 210f;
-    /** Feet held under the ceiling: the hands, raised over the head, at it (any higher and the ceiling's front edge hides the head). */
-    private static final float HELD = CEILING - 2.45f;
+    /** Feet held under the ceiling: the head against it, as in the world (the figure is 1.875 blocks tall). */
+    private static final float HELD = CEILING - 1.875f;
 
     public static final GuideScreen.Scene ASCEND = scene("ascend", () -> new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING), BEDROCK_AT + 100,
             new int[] {24, CAVE_AT, UP_KEY, ARRIVE, RING_AT, DOWN_KEY, BEDROCK_AT}, (s, t) -> {
         // the view closes in on the altar, steps back for the cave, and follows them up and down
         float cave = ease((t - ALTAR_GONE + 4) / 14f), up = ease((t - CUT + 4) / 30f) - ease((t - UNDER) / 30f);
-        s.view(1f - 0.2f * cave, 1.7f * cave + 1.8f * up);
+        float jolt = com.botwclimb.client.ascend.TotkRide.lessonShake(t - LIFT - com.botwclimb.client.ascend.TotkRide.LESSON_JOLT); // the head hits the ceiling: the camera's jolt, as the rider's
+        s.view(1f - 0.2f * cave, 1.7f * cave + 1.8f * up + 5f * jolt);
         s.plate(WHITE, SNOW, t, 0);
         if (t < ALTAR_GONE) {
             s.sized(1f - ease((t - ALTAR_GONE + 8) / 8f), 2.5f, 1f, 2.5f, () -> s.altar(BotwClimb.ALTAR_BLOCK.get().defaultBlockState(), 2, 1, 2, t, 14, 0));
@@ -113,8 +114,8 @@ public final class GuideScenes {
         if (t >= GATHER && t < ARRIVE) {
             float lift = t - LIFT;
             q = com.botwclimb.client.ascend.TotkRide.lessonPose(0, lift);
-            if (t < CUT) y = 1f + (HELD - 1f) * ease(lift / 30f); // floats up until the head meets the ceiling, and is held against it
-            else y = HELD + (GROUND - 0.8f - HELD) * ease((t - CUT) / (float) (ARRIVE - CUT)); // through the ground, swimming
+            if (t < CUT) y = 1f + (HELD - 1f) * floated(lift); // floats up, faster and faster, until the head hits the ceiling, and is held against it
+            else y = HELD + (GROUND - 0.8f - HELD) * swum(t - CUT) / swum(ARRIVE - CUT); // through the ground, carried by the push and each kick
         } else if (t >= ARRIVE && t < DOWN_AT) {
             y = GROUND;
             q = com.botwclimb.client.ascend.TotkRide.lessonPose(1, t - ARRIVE);
@@ -136,6 +137,7 @@ public final class GuideScenes {
         }
         float py = y, pt = turn;
         float[] pq = q;
+        if (t >= CUT && t < ARRIVE && y - q[16] > CEILING + 0.05f && y - q[16] + 1.875f < GROUND - 0.05f) shown = false; // wholly in the ground: a kicking foot would poke out of its face
         if (here > 0.01f && shown) s.sized(here, PX, y, PZ, () -> s.player(PX, py, PZ, pt, pq));
         // inside the ground the rider shows only as the void's teal light on its cut face
         float feet = y - q[16], lo = Math.max(feet, CEILING), hi = Math.min(feet + 1.9f, GROUND);
@@ -153,6 +155,19 @@ public final class GuideScenes {
         s.cross(t, BEDROCK_AT + 6, BEDROCK_AT + 96, PX, 4.5f, 3f);
         s.note(t, BEDROCK_AT + 8, BEDROCK_AT + 94, "ascend_stops", PX + 1.2f, 4.5f, 3f, true);
     });
+
+    /** How far up the float has got, {@code lift} ticks after the lift-off, as a share of the way to the ceiling: as the ride's float (AscendRide), gaining speed each tick until the head meets it. */
+    private static float floated(float lift) {
+        float hit = com.botwclimb.client.ascend.TotkRide.LESSON_TOUCH, u = Math.max(0f, Math.min(lift, hit));
+        return (0.02f * u + 0.004f * u * u) / (0.02f * hit + 0.004f * hit * hit);
+    }
+
+    /** How far the swim through the ground has carried the rider, {@code u} ticks after the cut: the thrust of the push and the kicks, added up. */
+    private static float swum(float u) {
+        float d = 0f;
+        for (float a = 0.125f; a < u; a += 0.25f) d += 0.25f * com.botwclimb.client.ascend.TotkRide.lessonThrust(a);
+        return d;
+    }
 
     /** What the ride draws round the rider, from its own code: the gathering glow and helix, the ripples on top, the arrival's flames, the Descend's spiral and landing. */
     private static void rideEffects(GuideScreen s, float t) {

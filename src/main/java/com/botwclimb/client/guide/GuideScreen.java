@@ -234,8 +234,9 @@ public class GuideScreen extends Screen {
         float back = 12f * (float) Math.sin(bodyX), up = 12f * (1f - (float) Math.cos(bodyX)); // the legs go with the lean about the neck
         limb(-1.9f, 12f + up, -back, q[9], kneeOut, Math.max(apart, 0f), -2, -12, 4, 0, 16, 0, 32, 0.25f, q[10], 0f, 6f);
         limb(1.9f, 12f + up, -back, q[11], -0.5f * kneeOut, -Math.abs(apart), -2, -12, 4, 16, 48, 0, 48, 0.25f, q[12], 0f, 6f);
-        limb(0, 24, 0, bodyX, 0, 0, -4, -12, 8, 16, 16, 16, 32, 0.25f, 0f, 0f, 0f);
-        boxAt(0, 24, 0, 0, 0, 0, -4, 0, 8, 8, 8, 0, 0, 32, 0, 0.5f);
+        boolean strain = q.length > 20; // the swim's roll and turn of the torso, the head rocking against it
+        limb(0, 24, 0, bodyX, strain ? q[18] : 0f, strain ? q[17] : 0f, -4, -12, 8, 16, 16, 16, 32, 0.25f, 0f, 0f, 0f);
+        boxAt(0, 24, 0, strain ? q[20] : 0f, 0, strain ? q[19] : 0f, -4, 0, 8, 8, 8, 0, 0, 32, 0, 0.5f);
         int w = slim ? 3 : 4;
         limb(-5, 22 - q[8], 0, q[0], 0, q[1], slim ? -2 : -3, -10, w, 40, 16, 40, 32, 0.25f, q[2], q[3], 6f);
         limb(5, 22 - q[8], 0, q[4], 0, q[5], -1, -10, w, 32, 48, 48, 48, 0.25f, q[6], q[7], 6f);

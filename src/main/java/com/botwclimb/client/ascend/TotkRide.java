@@ -1749,10 +1749,11 @@ public final class TotkRide {
      * right knee points out, how far the legs angle apart, blocks the figure is lowered by}. Stage 0: going up, {@code t} ticks since the lift-off
      * (negative while they crouch for it); 1: arrived on top, ticks into the set-down; 2: a Descend in its marker, ticks since it began;
      * 3: a Descend falling out of the void, ticks since the cut; 4: a Descend set down, ticks since the turn stopped (at the Descend's pace).
+     * Then the swim's strain (see strain): {body roll, body turn, head roll, head nod}.
      */
     public static float[] lessonPose(int stage, float t) {
         float[] a, l;
-        float bodyX = 0f, kneeOut = 0f, apart = 0f, sink = 0f;
+        float bodyX = 0f, kneeOut = 0f, apart = 0f, sink = 0f, effort = 0f;
         switch (stage) {
             case 0 -> {
                 float cutIn = t - CUT_UP, c = crouch(t), held = smooth((t - 2f) / 5f), sw = t - SWIM_AT;
@@ -1768,6 +1769,7 @@ public final class TotkRide {
                 kneeOut = Math.max(0.45f * held, 0.45f * tuck) * (1f - push);
                 bodyX = 0.2f * c;
                 sink = 0.11f * c;
+                effort = kicks;
             }
             case 1 -> {
                 float[] q = arrivePose(t);
@@ -1801,7 +1803,12 @@ public final class TotkRide {
                 bodyX = 0.15f * c;
             }
         }
-        float[] out = new float[17];
+        float[] out = new float[21];
+        float ph = t * (float) (2 * Math.PI) / 20f; // as strain, on the kicks' clock
+        out[17] = effort * 0.06f * (float) Math.sin(ph);
+        out[18] = effort * 0.08f * (float) Math.sin(ph + 0.5f);
+        out[19] = effort * -0.09f * (float) Math.sin(ph - 0.7f);
+        out[20] = effort * 0.06f * (float) Math.sin(2f * ph);
         System.arraycopy(a, 0, out, 0, 9);
         System.arraycopy(l, 0, out, 9, 4);
         out[13] = bodyX;
@@ -1809,6 +1816,25 @@ public final class TotkRide {
         out[15] = apart;
         out[16] = sink;
         return out;
+    }
+
+    /** Ticks after the lift-off the head meets the ceiling, and the rumble's jolt starts (a tick later, as in sounds). */
+    public static final float LESSON_TOUCH = AscendRide.FLOAT_RISE - 3, LESSON_JOLT = LESSON_TOUCH + 1f;
+
+    /** The camera's jolt with the rumble, {@code ticks} after it began: how far the picture is down, as a share of its height. */
+    public static float lessonShake(float ticks) {
+        float i = ticks * 3f;
+        if (i < 0f || i >= SHAKE.length - 1) return 0f;
+        int k = (int) i;
+        return Mth.lerp(i - k, SHAKE[k], SHAKE[k + 1]);
+    }
+
+    /** How hard a rider going up drives themself on, {@code cutIn} ticks after the cut: the push out of the tuck, then each leg's kick in turn. */
+    public static float lessonThrust(float cutIn) {
+        float pu = Mth.clamp((cutIn + 7f) / 14f, 0f, 1f), kicks = smooth((cutIn - 7f) / 6f);
+        float push = cutIn < 7f ? 3f * pu * pu : 0f; // the push's speed: it gathers hard to the end
+        float ph = (cutIn + CUT_UP) * (float) (2 * Math.PI) / 20f, kick = (float) Math.abs(Math.cos(ph)); // a leg drives back twice each period
+        return push * (1f - kicks) + kicks * (0.35f + 0.9f * kick * kick);
     }
 
     /** Where a strand of the helix is at height y (see strand): {x, z, radial x, radial z}. */
