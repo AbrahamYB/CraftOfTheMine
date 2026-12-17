@@ -244,7 +244,7 @@ public class AltarScreen extends Screen {
         int x = left(), y = top();
         if (!maxed()) {
             String right = Component.translatable("gui.botwclimb.altar.upgrade", u + 1, ClimbConstants.STAMINA_MAX_UPGRADES).getString();
-            g.drawString(font, right, x + W - 12 - font.width(right), y + 10, MUTED, false);
+            g.drawString(font, right, x + W - 32 - font.width(right), y + 10, MUTED, false);
         }
 
         drawSlots(g, mx, my);
@@ -284,6 +284,9 @@ public class AltarScreen extends Screen {
         float ux = tabX(from) + (tabX(to) - tabX(from)) * p, uw = font.width(tab(from)) + (font.width(tab(to)) - font.width(tab(from))) * p;
         if (switchedAt < 0) { ux = tabX(to); uw = font.width(tab(to)); }
         g.fill(Math.round(ux), top() + 20, Math.round(ux + uw), top() + 21, GREEN);
+        boolean help = overHelp(mx, my); // on both pages: the page's own lesson in the guide
+        com.botwclimb.client.GlassUi.well(g, left() + W - 26, top() + 7, 14, 14, help, false);
+        g.drawString(font, "?", left() + W - 21, top() + 10, help ? BRIGHT : MUTED, false);
     }
 
     private int textY() {
@@ -325,9 +328,6 @@ public class AltarScreen extends Screen {
         in = in * in * (3 - 2 * in);
         if (known && out < 1f) words(g, cx, false, 1f - out, -6f * out); // first the old ones go
         words(g, cx, known, known ? in : 1f, known ? 6f * (1f - in) : 0f); // then the new ones come
-        boolean help = overHelp(mx, my);
-        com.botwclimb.client.GlassUi.well(g, x + W - 26, top() + 7, 14, 14, help, false);
-        g.drawString(font, "?", x + W - 21, top() + 10, help ? BRIGHT : MUTED, false);
         if (!known) {
             boolean hover = over(mx, my, buttonX(), buttonY(), buttonW(), BUTTON_H);
             com.botwclimb.client.GlassUi.button(g, buttonX(), buttonY(), buttonW(), BUTTON_H, hover, can);
@@ -363,8 +363,9 @@ public class AltarScreen extends Screen {
         com.botwclimb.client.ClientCompat.popPose(g);
     }
 
+    /** The lesson of the page that is open: the altar's on Stamina, the Ascend one on Ascend. */
     private void lesson() {
-        Minecraft.getInstance().setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), com.botwclimb.client.guide.GuideScenes.ASCEND_INDEX, this));
+        Minecraft.getInstance().setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), ascendPage ? com.botwclimb.client.guide.GuideScenes.ASCEND_INDEX : 0, this));
     }
 
     /** A click on the tabs or the Ascend page; false when it is the stamina page's. */
@@ -378,9 +379,12 @@ public class AltarScreen extends Screen {
             message = "";
             return true;
         }
+        if (button == 0 && overHelp(mx, my)) {
+            lesson();
+            return true;
+        }
         if (!ascendPage) return false;
-        if (button == 0 && overHelp(mx, my)) lesson();
-        else if (button == 0 && !learned() && learnedAt < 0 && hasShard() && over(mx, my, buttonX(), buttonY(), buttonW(), BUTTON_H))
+        if (button == 0 && !learned() && learnedAt < 0 && hasShard() && over(mx, my, buttonX(), buttonY(), buttonW(), BUTTON_H))
             com.botwclimb.client.ClientCompat.sendToServer(new com.botwclimb.network.AltarLearnPayload(pos));
         return true;
     }
@@ -388,6 +392,11 @@ public class AltarScreen extends Screen {
     /** Where the Ascend page's button is (dev tooling). */
     public double[] learnButtonCentre() {
         return new double[] {buttonX() + buttonW() / 2.0, buttonY() + BUTTON_H / 2.0};
+    }
+
+    /** Where the "?" is (dev tooling). */
+    public double[] helpCentre() {
+        return new double[] {left() + W - 19, top() + 14};
     }
 
     /** Opens on the Ascend page (dev tooling). */

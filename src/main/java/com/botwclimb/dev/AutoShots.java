@@ -123,7 +123,9 @@ public final class AutoShots {
                     player().setData(BotwClimb.ASCEND_LEARNED, false);
                     player().setData(BotwClimb.STAMINA_UPGRADES, 3);
                 });
-                if (wait == 126) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition()).showAscend());
+                if (wait == 124) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition())); // the Stamina page with upgrades left
+                if (wait == 126) snap("ui_10b_altar_part.png");
+                if (wait == 127) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition()).showAscend());
                 if (wait == 134) snap("ui_11_ascend.png");
                 if (wait == 136) server.execute(() -> player().setData(BotwClimb.ASCEND_LEARNED, true));
                 if (wait == 144) snap("ui_12_ascend_learned.png");
@@ -131,6 +133,8 @@ public final class AutoShots {
                 if (wait == 152) snap("ui_13_ascend_maxed.png");
                 if (wait == 154) mc.setScreen(new com.botwclimb.client.altar.AltarScreen(mc.player.blockPosition()));
                 if (wait == 160) snap("ui_14_altar_maxed.png");
+                if (wait == 161 && mc.screen instanceof com.botwclimb.client.altar.AltarScreen altar) altar.mouseClicked(altar.helpCentre()[0], altar.helpCentre()[1], 0); // the "?": the altar's lesson
+                if (wait == 163) snap("ui_15_altar_lesson.png");
                 int n = (wait - 168) / 3;
                 if (wait == 164) { // the Ascend lesson, a still every 8 ticks of it
                     com.botwclimb.client.guide.GuideScreen.clockOverride = 0f;

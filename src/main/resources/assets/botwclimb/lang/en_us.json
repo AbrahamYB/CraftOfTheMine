@@ -24,7 +24,7 @@
   "gui.botwclimb.fabric_picker_short": "Fabric",
   "block.botwclimb.stamina_altar": "Stamina Altar",
   "gui.botwclimb.altar.title": "Stamina altar",
-  "gui.botwclimb.altar.upgrade": "Upgrade %s / %s",
+  "gui.botwclimb.altar.upgrade": "%s / %s",
   "gui.botwclimb.altar.offered": "%s offered",
   "gui.botwclimb.altar.price": "price %s",
   "gui.botwclimb.altar.needed": "%s more needed",
