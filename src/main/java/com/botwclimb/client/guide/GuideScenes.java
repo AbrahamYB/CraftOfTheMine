@@ -69,6 +69,8 @@ public final class GuideScenes {
     private static final float CEILING = 4f, GROUND = 6f, PX = 2.5f, PZ = 2.68f; // the column in the front row, the head just inside its edge, so the edge does not hide the head held against it
     /** The player stands with their back to the viewer, a little turned, as the camera holds a rider. */
     private static final float AWAY = 210f;
+    /** Where the feet are as the fall of a Descend begins: the raised hands have just gone under the grass. And how fast it turns (radians a tick), and how far in all. */
+    private static final float DROP = GROUND - 2.5f, SPIN_RATE = 0.4375f, SPIN = SPIN_RATE * (FALL + com.botwclimb.client.ascend.TotkRide.LESSON_SPIN_STOP / 2f);
     /** Feet held under the ceiling: the head against it, as in the world (the figure is 1.875 blocks tall). */
     private static final float HELD = CEILING - 1.875f;
 
@@ -100,17 +102,17 @@ public final class GuideScenes {
             float at = CAVE_AT + 9 + (x + z) * 0.6f;
             if (t < BEDROCK_AT) s.block(stone, x, 4, z, t, at);
             else s.block(Blocks.BEDROCK.defaultBlockState(), x, 4, z, t, 0);
-            s.block(Blocks.MOSS_BLOCK.defaultBlockState(), x, 5, z, t, at + 3);
+            s.block(Blocks.GRASS_BLOCK.defaultBlockState(), x, 5, z, t, at + 3);
         }
         s.note(t, HERE_AT + 8, UP_KEY - 6, "ascend_stand", PX, CEILING, 3f, true);
         var key = com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage();
         s.key(t, UP_KEY, PX, 3.3f, PZ, key);
-        s.key(t, DOWN_KEY, PX, GROUND + 2.3f, PZ, key);
+        float pz = column(t);
+        s.key(t, DOWN_KEY, PX, GROUND + 2.3f, pz, key);
 
         // the player, posed as the ride poses them: where the feet are, how far they have turned, and what the ride draws round them
         float here = ease((t - HERE_AT) / 8f), y = 1f, turn = AWAY;
         float[] q = com.botwclimb.client.ascend.TotkRide.lessonPose(0, -100f);
-        boolean shown = true;
         if (t >= GATHER && t < ARRIVE) {
             float lift = t - LIFT;
             q = com.botwclimb.client.ascend.TotkRide.lessonPose(0, lift);
@@ -122,39 +124,48 @@ public final class GuideScenes {
         } else if (t >= DOWN_AT && t < EMERGE) {
             y = GROUND;
             q = com.botwclimb.client.ascend.TotkRide.lessonPose(2, t - DOWN_AT);
-            if (t >= UNDER) q[16] += 3f * ease((t - UNDER) / 6f); // pulled under
-            shown = t < UNDER + 6;
+            if (t >= UNDER) q[16] += (GROUND - 1.4f - DROP) * (t - UNDER) / (EMERGE - UNDER); // pulled under, down to where the fall takes over
             float tw = Math.max(0f, t - TWIST);
-            turn = AWAY + (float) Math.toDegrees(0.7f * tw * tw / 22f); // the twist, turning faster and faster
+            turn = AWAY + (float) Math.toDegrees((6 * Math.PI - SPIN) * tw * tw / ((EMERGE - TWIST) * (EMERGE - TWIST))); // the twist, turning faster and faster, to where the fall's turn takes over
         } else if (t >= EMERGE && t < DOWN_DONE) {
-            float p = Math.min(1f, (t - EMERGE) / FALL), stop = com.botwclimb.client.ascend.TotkRide.LESSON_SPIN_STOP, rate = 0.4375f;
-            y = CEILING - (CEILING - 1f) * (1f - (1f - p) * (1f - p)); // drifting down the last blocks, slowing
+            float p = Math.min(1f, (t - EMERGE) / FALL), stop = com.botwclimb.client.ascend.TotkRide.LESSON_SPIN_STOP;
+            y = DROP - (DROP - 1f) * (1f - (1f - p) * (1f - p)); // drifting down the last blocks, slowing
             float after = Math.max(0f, t - LAND), u = Math.min(after, stop);
-            float spun = rate * Math.min(t - EMERGE, FALL) + rate * (u - u * u / (2f * stop)), total = rate * FALL + rate * stop / 2f;
-            turn = AWAY + (float) Math.toDegrees(spun - total); // turning with the spiral, slowing to a stop facing away again
+            float spun = SPIN_RATE * Math.min(t - EMERGE, FALL) + SPIN_RATE * (u - u * u / (2f * stop));
+            turn = AWAY + (float) Math.toDegrees(spun - SPIN); // turning with the spiral, slowing to a stop facing away again
             q = after < stop ? com.botwclimb.client.ascend.TotkRide.lessonPose(3, t - UNDER)
                     : com.botwclimb.client.ascend.TotkRide.lessonPose(4, (after - stop) / com.botwclimb.client.ascend.TotkRide.LESSON_HOME_PACE);
         }
+        if (t >= EMERGE && t < EMERGE + 5) { // out of the twist's pose into the fall's
+            float[] twist = com.botwclimb.client.ascend.TotkRide.lessonPose(2, EMERGE - DOWN_AT);
+            float k = smooth((t - EMERGE) / 5f);
+            for (int i = 0; i < q.length; i++) if (i != 16) q[i] = twist[i] + (q[i] - twist[i]) * k;
+        }
         float py = y, pt = turn;
         float[] pq = q;
-        if (t >= CUT && t < ARRIVE && y - q[16] > CEILING + 0.05f && y - q[16] + 1.875f < GROUND - 0.05f) shown = false; // wholly in the ground: a kicking foot would poke out of its face
-        if (here > 0.01f && shown) s.sized(here, PX, y, PZ, () -> s.player(PX, py, PZ, pt, pq));
+        if (here > 0.01f) s.sized(here, PX, y, pz, () -> s.player(PX, py, pz, pt, pq));
         // inside the ground the rider shows only as the void's teal light on its cut face
         float feet = y - q[16], lo = Math.max(feet, CEILING), hi = Math.min(feet + 1.9f, GROUND);
-        boolean inGround = t >= CUT && t < ARRIVE || t >= UNDER && t < EMERGE; // only on the way through, not waist deep on top
-        if (shown && inGround && hi > lo + 0.02f) for (int i = 0; i < 4; i++) s.side(PX - 0.35f + i * 0.1f, 3.01f + i * 0.004f, PX + 0.6f - i * 0.1f, 3.01f + i * 0.004f, lo, hi, 0x1414F0E6);
+        boolean inGround = t >= CUT && t < ARRIVE || t >= UNDER && t < LAND; // only on the way through, not waist deep on top
+        if (inGround && hi > lo + 0.02f) s.solidsFirst(); // the light lies over the stone, not in a hole through it
+        if (inGround && hi > lo + 0.02f) for (int i = 0; i < 4; i++) s.side(PX - 0.35f + i * 0.1f, 3.01f + i * 0.004f, PX + 0.6f - i * 0.1f, 3.01f + i * 0.004f, lo, hi, 0x1414F0E6);
         rideEffects(s, t);
         s.note(t, ARRIVE + 66, RING_AT - 8, "ascend_through", PX + 0.5f, GROUND, 3f, true);
         // how far they may walk and still go back down
         float ring = ease((t - RING_AT) / 12f) * (1f - ease((t - DOWN_AT) / 8f));
         if (ring > 0.01f) {
-            s.arc(PX, GROUND + 0.03f, PZ, 1.36f * ring, 1.45f * ring, 0f, 1f, 0xFF00F25A);
-            s.arc(PX, GROUND + 0.02f, PZ, 0f, 1.36f * ring, 0f, 1f, 0x2400F25A);
+            s.arc(PX, GROUND + 0.03f, pz, 1.36f * ring, 1.45f * ring, 0f, 1f, 0xFF00F25A);
+            s.arc(PX, GROUND + 0.02f, pz, 0f, 1.36f * ring, 0f, 1f, 0x2400F25A);
         }
-        s.note(t, RING_AT + 6, DOWN_KEY - 4, "ascend_back", PX + 1.3f, GROUND, PZ + 0.5f, true);
+        s.note(t, RING_AT + 6, DOWN_KEY - 4, "ascend_back", PX + 1.3f, GROUND, pz + 0.5f, true);
         s.cross(t, BEDROCK_AT + 6, BEDROCK_AT + 96, PX, 4.5f, 3f);
         s.note(t, BEDROCK_AT + 8, BEDROCK_AT + 94, "ascend_stops", PX + 1.2f, 4.5f, 3f, true);
     });
+
+    /** How far to the front the player is: under the ceiling just inside its edge, then a little further in, so that no leg pokes out of the ground's face. */
+    private static float column(float t) {
+        return PZ - 0.38f * smooth((t - CUT) / 5f);
+    }
 
     /** How far up the float has got, {@code lift} ticks after the lift-off, as a share of the way to the ceiling: as the ride's float (AscendRide), gaining speed each tick until the head meets it. */
     private static float floated(float lift) {
@@ -172,6 +183,7 @@ public final class GuideScenes {
     /** What the ride draws round the rider, from its own code: the gathering glow and helix, the ripples on top, the arrival's flames, the Descend's spiral and landing. */
     private static void rideEffects(GuideScreen s, float t) {
         s.solidsFirst();
+        float pz = column(t);
         var glow = com.botwclimb.client.ascend.TotkRide.glowType();
         var marker = com.botwclimb.client.ascend.TotkRide.markerType();
         float floor = 1.03f, top = GROUND + 0.03f;
@@ -180,31 +192,31 @@ public final class GuideScenes {
             int a = t < LIFT ? (int) (150 * smooth((tg - 4f) / 24f)) : (int) (170 * (1f - kc * 0.5f));
             float rad = t < LIFT ? 1.0f + 0.2f * (float) Math.sin(t * 0.25f) : 1.2f;
             boolean first = t < LIFT;
-            pool(s, PX, floor, PZ, rad * 0.9375f, first ? 0x5AFFC8 : 0x46EBEB, a);
-            if (k > 0.01f) helix(s, PX, floor, PZ, t * 0.2f, k);
+            pool(s, PX, floor, pz, rad * 0.9375f, first ? 0x5AFFC8 : 0x46EBEB, a);
+            if (k > 0.01f) helix(s, PX, floor, pz, t * 0.2f, k);
         }
         if (t >= ARRIVE - 8 && t < ARRIVE + 60) { // on top: the ripple they come up into, gone after the spring
             float a = t - ARRIVE, grow = smooth((t - ARRIVE + 8f) / 8f), fade = 1f - smooth((a - com.botwclimb.client.ascend.TotkRide.LESSON_SPRING - 12f) / 10f);
-            ripple(s, PX, top, PZ, t, grow, fade);
+            ripple(s, PX, top, pz, t, grow, fade);
         }
         float landed = t - ARRIVE - com.botwclimb.client.ascend.TotkRide.LESSON_LANDS;
         if (landed >= 0f && landed < 46f) { // the flames round them once the jump has set them down
-            s.effect(marker, PX, top, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonArrival(vc, p, landed, true));
-            s.effect(glow, PX, top, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonArrival(vc, p, landed, false));
+            s.effect(marker, PX, top, pz, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonArrival(vc, p, landed, true));
+            s.effect(glow, PX, top, pz, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonArrival(vc, p, landed, false));
         }
         if (t >= DOWN_AT && t < UNDER) { // coming back: the marker they sink into, drawing in a little as they are pulled under
             float grow = t < TWIST ? smooth((t - DOWN_AT) / 6f) : 1f - 0.15f * smooth((t - TWIST) / (float) (UNDER - TWIST));
-            ripple(s, PX, top, PZ, t, grow, 1f);
+            ripple(s, PX, top, pz, t, grow, 1f);
         }
         if (t >= EMERGE && t < LAND + 12) { // the spiral turning round them as they come down, winding away once they land
             float k = t < LAND ? 1f : 1f - smooth((t - LAND) / 11f);
-            if (k > 0.01f) helix(s, PX, floor, PZ, t * 0.3f, k);
+            if (k > 0.01f) helix(s, PX, floor, pz, t * 0.3f, k);
         }
         float stop = LAND + com.botwclimb.client.ascend.TotkRide.LESSON_SPIN_STOP;
         if (t >= stop && t < DOWN_DONE + 4) { // the landing, once the turn has stopped
             float age = 3.5f + (t - stop) / com.botwclimb.client.ascend.TotkRide.LESSON_HOME_PACE;
-            s.effect(marker, PX, floor, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonLanding(vc, p, age, true));
-            s.effect(glow, PX, floor, PZ, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonLanding(vc, p, age, false));
+            s.effect(marker, PX, floor, pz, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonLanding(vc, p, age, true));
+            s.effect(glow, PX, floor, pz, (vc, p) -> com.botwclimb.client.ascend.TotkRide.lessonLanding(vc, p, age, false));
         }
     }
 

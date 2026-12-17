@@ -124,7 +124,8 @@ public class GuideScreen extends Screen {
         java.util.List<net.minecraft.client.renderer.block.dispatch.BlockStateModelPart> parts = new java.util.ArrayList<>();
         Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state).collectParts(net.minecraft.client.renderer.block.BlockAndTintGetter.EMPTY,
                 net.minecraft.core.BlockPos.ZERO, state, net.minecraft.util.RandomSource.create(42L), parts);
-        nodes.submitMultiLayerBlockModel(ps, parts, false, new int[0], LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
+        nodes.submitMultiLayerBlockModel(ps, parts, false, new int[] {0xFF7CBD6B}, // the grass's plain green, for the faces that take a tint
+                 LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
         ^///?} else {
         var model = new net.minecraft.client.renderer.block.BlockModelRenderState();
         Minecraft.getInstance().getBlockModelResolver().update(model, state, BLOCK_CONTEXT);
@@ -231,7 +232,8 @@ public class GuideScreen extends Screen {
         ps.mulPose(Axis.YP.rotationDegrees(turn));
         ps.scale(px, px, px);
         // the model's space turned into this one (y up, the front to +z): x turns stay, y and z turns change sign
-        float back = 12f * (float) Math.sin(bodyX), up = 12f * (1f - (float) Math.cos(bodyX)); // the legs go with the lean about the neck
+        float go = q.length > 21 ? 1f - q[21] : 1f; // waist deep the legs hang straight down in the ground instead
+        float back = 12f * (float) Math.sin(bodyX) * go, up = 12f * (1f - (float) Math.cos(bodyX)) * go; // the legs go with the lean about the neck
         limb(-1.9f, 12f + up, -back, q[9], kneeOut, Math.max(apart, 0f), -2, -12, 4, 0, 16, 0, 32, 0.25f, q[10], 0f, 6f);
         limb(1.9f, 12f + up, -back, q[11], -0.5f * kneeOut, -Math.abs(apart), -2, -12, 4, 16, 48, 0, 48, 0.25f, q[12], 0f, 6f);
         boolean strain = q.length > 20; // the swim's roll and turn of the torso, the head rocking against it

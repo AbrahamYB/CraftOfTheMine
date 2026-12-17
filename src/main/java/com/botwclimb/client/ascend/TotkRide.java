@@ -1749,11 +1749,12 @@ public final class TotkRide {
      * right knee points out, how far the legs angle apart, blocks the figure is lowered by}. Stage 0: going up, {@code t} ticks since the lift-off
      * (negative while they crouch for it); 1: arrived on top, ticks into the set-down; 2: a Descend in its marker, ticks since it began;
      * 3: a Descend falling out of the void, ticks since the cut; 4: a Descend set down, ticks since the turn stopped (at the Descend's pace).
-     * Then the swim's strain (see strain): {body roll, body turn, head roll, head nod}.
+     * Then the swim's strain (see strain): {body roll, body turn, head roll, head nod}, and 0..1 how far the legs hang straight down from where
+     * the hips stand instead of going back with the lean (waist deep, see arrive).
      */
     public static float[] lessonPose(int stage, float t) {
         float[] a, l;
-        float bodyX = 0f, kneeOut = 0f, apart = 0f, sink = 0f, effort = 0f;
+        float bodyX = 0f, kneeOut = 0f, apart = 0f, sink = 0f, effort = 0f, hang = 0f;
         switch (stage) {
             case 0 -> {
                 float cutIn = t - CUT_UP, c = crouch(t), held = smooth((t - 2f) / 5f), sw = t - SWIM_AT;
@@ -1776,6 +1777,7 @@ public final class TotkRide {
                 l = java.util.Arrays.copyOfRange(q, 0, 4);
                 a = java.util.Arrays.copyOfRange(q, 4, 13);
                 bodyX = q[13];
+                hang = 1f - smooth((t - SPRING + 3f) / 4f);
                 float up = jump(t);
                 sink = t < SPRING + 1f ? WAIST : jumpRising(t) ? WAIST * (1f - up / 1.7f) - up : legDrop(q) * (1f - Math.min(1f, up / 0.3f)) - up;
                 if (t > LANDS + 18f) { a = ARMS_REST.clone(); l = LEGS_REST.clone(); bodyX = 0f; sink = 0f; }
@@ -1785,6 +1787,7 @@ public final class TotkRide {
                 float lean = grab * (1f - smooth((cutIn + CUT_HOME) / (CUT_HOME * 0.5f)));
                 a = mix(mix(ARMS_REST, ARMS_HOLD, grab), ARMS_PRAY, smooth((cutIn + CUT_HOME - 1f) / 5f));
                 l = LEGS_REST.clone();
+                hang = grab;
                 bodyX = 0.5f * lean;
                 float x = Mth.clamp((t - AscendRide.GRAB_HOME) / CUT_HOME, 0f, 1f);
                 sink = t < AscendRide.GRAB_HOME ? WAIST * grab : WAIST + 0.6f * x * x;
@@ -1803,12 +1806,13 @@ public final class TotkRide {
                 bodyX = 0.15f * c;
             }
         }
-        float[] out = new float[21];
+        float[] out = new float[22];
         float ph = t * (float) (2 * Math.PI) / 20f; // as strain, on the kicks' clock
         out[17] = effort * 0.06f * (float) Math.sin(ph);
         out[18] = effort * 0.08f * (float) Math.sin(ph + 0.5f);
         out[19] = effort * -0.09f * (float) Math.sin(ph - 0.7f);
         out[20] = effort * 0.06f * (float) Math.sin(2f * ph);
+        out[21] = hang;
         System.arraycopy(a, 0, out, 0, 9);
         System.arraycopy(l, 0, out, 9, 4);
         out[13] = bodyX;
