@@ -1165,7 +1165,7 @@ public final class TotkRide {
                     float[] pt = strand(rib, y, now, 0.3f * off * (rib == 0 ? 1 : -1), 0.12f * off * (float) Math.cos(st * 1.7f), 0, twist, dir); // all strands share the ribbon's wander (0); they part only by off
                     px[i] = pt[0];
                     pz[i] = pt[1];
-                    wds[i] = wd0 * (0.7f + 0.3f * (float) Math.sin(y * 1.9f + st * 2.3f)) * (pass == 2 ? 1.3f : 1f); // pass 2: the coloured sheath round the core
+                    wds[i] = wd0 * (0.7f + 0.3f * (float) Math.sin(y * 1.9f + st * 2.3f)) * (pass == 2 ? 1.3f : pass == 0 && EYES ? 2.4f : 1f); // pass 2: the coloured sheath round the core; the void up to 1.21.1: wider, as its light is no longer added whole
                 }
                 for (int i = 0; i < n; i++) {
                     float y0 = -0.6f + i * height / n, y1 = -0.6f + (i + 1) * height / n;
@@ -1178,14 +1178,14 @@ public final class TotkRide {
                         quadOnce(vc, pose, q, cr, cg, cb, (int) (220 * fade), 0f, 1f);
                         continue;
                     }
-                    if (pass == 0) quad(vc, pose, widen(q, 0.3f), cr, cg, cb, (int) (150 * fade), 0f, 1f); // the void has no blended pass: the sheath is added as light too
+                    if (pass == 0) quad(vc, pose, widen(q, 0.3f), lit(cr, (int) (150 * fade)), lit(cg, (int) (150 * fade)), lit(cb, (int) (150 * fade)), (int) (150 * fade), 0f, 1f); // the void has no blended pass: the sheath is added as light too
                     // each strand's own glow, following it (no band over the lot): green, cyan near the ground, as the glow round the strands in the footage
                     int gr = (int) Mth.lerp(k, 30f, 40f), gg = (int) Mth.lerp(k, 190f, 225f), gb = (int) Mth.lerp(k, 230f, 90f);
                     if (pass != 0) { gr = lighter(gr); gg = lighter(gg); gb = lighter(gb); }
-                    if (pass == 0) quad(vc, pose, widen(q, 2f), gr, gg, gb, (int) (45 * fade), 0f, 1f);
+                    if (pass == 0) quad(vc, pose, widen(q, 2f), lit(gr, (int) (45 * fade)), lit(gg, (int) (45 * fade)), lit(gb, (int) (45 * fade)), (int) (45 * fade), 0f, 1f);
                     else { int ga = (int) (28 * fade); quad(vc, pose, widen(q, 2f), lit(gr, ga), lit(gg, ga), lit(gb, ga), ga, 0f, 1f); } // in the world the light keeps the strength it asks for on every version
                     // the core: half as wide as the strand, so its coloured sides show, and only a third of the way to white
-                    if (pass == 0) quad(vc, pose, widen(q, -0.25f), cr + (255 - cr) / 3, cg + (255 - cg) / 3, cb + (255 - cb) / 3, (int) (200 * fade), 0f, 1f);
+                    if (pass == 0) quad(vc, pose, widen(q, -0.25f), lit(cr + (255 - cr) / 3, (int) (200 * fade)), lit(cg + (255 - cg) / 3, (int) (200 * fade)), lit(cb + (255 - cb) / 3, (int) (200 * fade)), (int) (200 * fade), 0f, 1f);
                     else { int ca = (int) (150 * fade); quad(vc, pose, widen(q, -0.25f), lit(cr / 2, ca), lit(cg, ca), lit(cb / 2, ca), ca, 0f, 1f); } // in the world the core is the strand's own green made stronger: lifted toward white it read white on a bright floor
                 }
             }
@@ -1203,9 +1203,15 @@ public final class TotkRide {
                 int a = (int) ((40 + 190 * (1f - u * u)) * (0.55f + 0.45f * (float) Math.sin(now * 0.5f + d * 1.3f)) * Math.min(1f, grow * 3f));
                 int sr = (int) Mth.lerp(gk, 20f, pass == 0 ? 10f : 30f), sg = pass == 0 ? 255 : (int) Mth.lerp(gk, 255f, 230f), sb = (int) Mth.lerp(gk, 230f, pass == 0 ? 140f : 90f); // in the world the dust is green like the strands
                 if (pass != 0) { sr = lit(lighter(sr), a); sg = lit(lighter(sg), a); sb = lit(lighter(sb), a); }
+                else { sr = darker(sr); sg = darker(sg); sb = darker(sb); }
                 quad(vc, pose, new float[]{x - size, yy - size, z, x + size, yy - size, z, x + size, yy + size, z, x - size, yy + size, z}, sr, sg, sb, a, 0.3f, 0.7f);
             }
         }
+    }
+
+    /** A colour channel 15% down: the specks round the void's spiral. */
+    private static int darker(int c) {
+        return c * 17 / 20;
     }
 
     /** A colour channel a quarter of the way to full. */
