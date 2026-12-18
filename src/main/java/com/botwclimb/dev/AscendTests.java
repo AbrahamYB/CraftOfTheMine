@@ -108,7 +108,7 @@ public class AscendTests {
     @GameTest(template = "empty")
     public static void descendBelowFindsSpace(GameTestHelper h) {
         AABB box = ground(h);
-        h.setBlock(4, 0, 4, Blocks.BEDROCK);
+        for (int x = 0; x <= 8; x++) for (int z = 0; z <= 8; z++) h.setBlock(x, 0, z, Blocks.BEDROCK); // a whole floor: the gap under the test's platform is a space too
         if (Ascend.findBelow(h.getLevel(), box) != null) h.fail("went down into solid ground");
         for (int x = 2; x <= 6; x++) for (int z = 2; z <= 6; z++) room(h, x, z, 10, 1);
         if (Ascend.findBelow(h.getLevel(), box) != null) h.fail("took a space one block high");
