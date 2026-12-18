@@ -98,7 +98,7 @@ public final class TotkCloth {
         }
 
         boolean hud = TotkRide.drawingHud();
-        float now = p.level().getGameTime() + partial, clock = hud ? TotkRide.clothClock() : now, tp = now - s.phaseSince();
+        float clock = hud ? TotkRide.clothClock() : TotkRide.since(p.level(), partial, s.since()), tp = TotkRide.since(p.level(), partial, s.phaseSince());
         // how the rider has turned and risen, which the cloth is left behind by
         float turn = hud ? TotkRide.voidTurn() : (TotkRide.spin(p.getId(), partial) - net.minecraft.util.Mth.rotLerp(partial, p.yBodyRotO, p.yBodyRot)) * net.minecraft.util.Mth.DEG_TO_RAD;
         float height = hud ? 0f : (float) (net.minecraft.util.Mth.lerp(partial, p.yo, p.getY()) - s.startY()) - TotkRide.sunk(p, partial);
@@ -158,7 +158,7 @@ public final class TotkCloth {
 
         // between the last two steps, and from and back to vanilla's cape at the ends of the ride
         float end = s.phase() == 5 && !hud ? tp - ((s.kind() == 1 ? com.botwclimb.common.ascend.AscendRide.LANDED_HOME : com.botwclimb.common.ascend.AscendRide.ARRIVE) - 14f) : 0f;
-        float w = smooth((now - s.since()) / 8f) * (1f - smooth(end / 12f)), f = net.minecraft.util.Mth.clamp(c.left / H, 0f, 1f);
+        float w = smooth(TotkRide.since(p.level(), partial, s.since()) / 8f) * (1f - smooth(end / 12f)), f = net.minecraft.util.Mth.clamp(c.left / H, 0f, 1f);
         sheet(c, held, f);
         for (int q = 0; q < N * 3; q++) c.shown[q] = net.minecraft.util.Mth.lerp(w, stiff[q], c.shown[q]);
         mesh(c, body, normal, vc, light, overlay);

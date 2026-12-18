@@ -177,12 +177,12 @@ public final class TotkRide {
             cutIn = clk() - voidClk;
             legClock = cutIn;
         } else {
-            float now = p.level().getGameTime() + pt, tp = now - s.since();
+            float tp = since(p.level(), pt, s.since()), now = tp, ph = since(p.level(), pt, s.phaseSince());
             if (s.phase() == 1) cutIn = tp - (home ? AscendRide.GRAB_HOME : 44f) - (home ? CUT_HOME : CUT_UP);
-            else if (s.phase() == 2) cutIn = now - s.phaseSince() - (home ? CUT_HOME : CUT_UP);
+            else if (s.phase() == 2) cutIn = ph - (home ? CUT_HOME : CUT_UP);
             else {
                 if (s.phase() >= 4) { // phase 4 in the world is the last tick or two above the floor
-                    float a = s.phase() == 4 ? 0f : now - s.phaseSince();
+                    float a = s.phase() == 4 ? 0f : ph;
                     if (home && (s.phase() == 4 || a < SPIN_STOP)) { // still descending and turning: the falling pose from the void, legs kicking
                         boolean own = p == Minecraft.getInstance().player; // the rider saw the void: their arms and legs carry on from it on its clock, or they would jump at the cut
                         float c = own ? clk() - voidClk : now, rel = own ? letGo(c) : 1f;
@@ -204,7 +204,7 @@ public final class TotkRide {
             kneeOut = 0.45f * (1f - 0.5f * rel);
             bodyX = 0f;
         } else if (home) { // waist deep in the marker, leaning forward on the hands and looking out; then the twist, during which they straighten and the arms go up into the prayer
-            float grab = s.phase() == 1 ? smooth((p.level().getGameTime() + pt - s.since() - 3.4f) / 17f) : 1f, lean = grab * (1f - smooth((cutIn + CUT_HOME) / (CUT_HOME * 0.5f)));
+            float grab = s.phase() == 1 ? smooth((since(p.level(), pt, s.since()) - 3.4f) / 17f) : 1f, lean = grab * (1f - smooth((cutIn + CUT_HOME) / (CUT_HOME * 0.5f)));
             if (grab <= 0f) return;
             a = mix(mix(ARMS_REST, ARMS_HOLD, grab), ARMS_PRAY, smooth((cutIn + CUT_HOME - 1f) / 5f)); // the arms shoot up as the twist starts (0.25 s), so it reads clearly
             l = null; // the legs are in the ground
@@ -274,7 +274,7 @@ public final class TotkRide {
     static float[] clothSwim(Entity p, float partial, boolean hud) {
         RideClient.State s = RideClient.get(p.getId());
         if (s == null || s.kind() != 0 || !hud && s.phase() != 2) return new float[3];
-        float cutIn = hud ? clk() - voidClk : p.level().getGameTime() + partial - s.phaseSince() - CUT_UP, kicks = smooth((cutIn - 7f) / 6f), ph = cutIn * (float) (2 * Math.PI) / 20f;
+        float cutIn = hud ? clk() - voidClk : since(p.level(), partial, s.phaseSince()) - CUT_UP, kicks = smooth((cutIn - 7f) / 6f), ph = cutIn * (float) (2 * Math.PI) / 20f;
         float push = Mth.lerp(smooth((cutIn + 5f) / 8f), -1f, 1f);
         return new float[] {smooth((cutIn + 22f) / 12f), Mth.lerp(kicks, push, (float) Math.cos(ph - 2.2f)), kicks * (float) Math.sin(ph)};
     }
@@ -554,7 +554,7 @@ public final class TotkRide {
     public static float sunk(net.minecraft.world.entity.Entity p, float partial) {
         RideClient.State s = RideClient.get(p.getId());
         if (s == null) return 0f;
-        float now = p.level().getGameTime() + partial, t = now - s.since(), tp = now - s.phaseSince();
+        float t = since(p.level(), partial, s.since()), now = t, tp = since(p.level(), partial, s.phaseSince());
         if (s.kind() == 0 && s.phase() >= 4) { // arriving on top: crouched on the ground, then the jump (the crouch's lowering eases off in the air)
             float a = s.phase() == 4 ? 0f : tp, up = jump(a);
             if (a < SPRING + 1f) return WAIST; // sunk in, exactly as deep as the marker before a Descend
@@ -617,7 +617,7 @@ public final class TotkRide {
         RideClient.State s = RideClient.get(entityId);
         Minecraft mc = Minecraft.getInstance();
         if (s == null || s.kind() != 1 || mc.level == null) return 0f;
-        float tp = mc.level.getGameTime() + partial - s.phaseSince();
+        float tp = since(mc.level, partial, s.phaseSince());
         if (s.phase() == 4) { // out of the void: still turning about their own axis, slower than in it, until they land
             Entity e = mc.level.getEntity(entityId);
             if (e == null || e == mc.player && voidOn) return 0f; // still in the void, which turns them itself
@@ -634,7 +634,7 @@ public final class TotkRide {
         if (s.phase() != 2) return 0f;
         // one whole turn as the pull drags them under: it winds up over the first half and then turns steadily right up to the cut, where the
         // void's own turning takes over (no stop in between; the footage does it in 0.17 s, which at 20 frames a second reads as a glitch)
-        float x = Mth.clamp((mc.level.getGameTime() + partial - s.phaseSince()) / CUT_HOME, 0f, 1f);
+        float x = Mth.clamp(since(mc.level, partial, s.phaseSince()) / CUT_HOME, 0f, 1f);
         return 360f * (x < 0.5f ? x * x / 0.75f : (x - 0.25f) / 0.75f);
     }
 
@@ -642,8 +642,19 @@ public final class TotkRide {
     public static float recordClock, recordPartial;
     private static final boolean RECORDING = Boolean.getBoolean("botwclimb.record");
 
+    private static final long CLOCK_ZERO = net.minecraft.Util.getMillis();
+
+    /** The wall clock in ticks, from when the game was started: counted from when the computer was, it grows too big for a float to tell frames apart. */
     private static float clk() {
-        return RECORDING ? recordClock + recordPartial : net.minecraft.Util.getMillis() / 50f;
+        return RECORDING ? recordClock + recordPartial : (float) ((net.minecraft.Util.getMillis() - CLOCK_ZERO) / 50.0);
+    }
+
+    /**
+     * Ticks since a moment of a ride, with the part of the tick being drawn. The world's age itself must never become a float: on a world of
+     * 470 million ticks a float only moves in steps of 32, and the ribbons, poses and cape all went by jumps.
+     */
+    static float since(net.minecraft.world.level.Level level, float partial, long start) {
+        return (float) (level.getGameTime() - start) + partial;
     }
 
     /** Follows the rider's own ride: when its phase began and when the void starts and ends. Safe to call as often as needed. */
@@ -686,7 +697,7 @@ public final class TotkRide {
     /** Drawn for every rider (for themselves and anyone watching), in the space of their model's layers: origin at the feet, y up. */
     public static void layer(PoseStack ps, com.botwclimb.client.Buffers buffer, int light, AbstractClientPlayer p, RideClient.State s, float partial, boolean hud) {
         if (hud) return; // the rider drawn into the void on the HUD must not carry the world effects with them
-        float now = p.level().getGameTime() + partial, t = now - s.since(), tp = now - s.phaseSince();
+        float t = since(p.level(), partial, s.since()), now = t, tp = since(p.level(), partial, s.phaseSince());
         float h = (float) (Mth.lerp(partial, p.yo, p.getY()) - s.startY());
         boolean home = s.kind() == 1;
         ps.pushPose();
@@ -762,18 +773,19 @@ public final class TotkRide {
     public static void ribbons(PoseStack ps, VertexConsumer vc, boolean body) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
-        float partial = com.botwclimb.client.ClientCompat.partialTick(false), now = mc.level.getGameTime() + partial;
+        float partial = com.botwclimb.client.ClientCompat.partialTick(false);
         net.minecraft.world.phys.Vec3 cam = com.botwclimb.client.ClientCompat.cameraPos();
         for (var e : RideClient.all().entrySet()) {
             RideClient.State s = e.getValue();
             boolean up = s.kind() == 0 && s.phase() <= 2, home = s.kind() == 1 && s.phase() >= 4; // going up before the void; coming home after it
             if (!up && !home) continue;
+            float now = since(mc.level, partial, s.since());
             Entity p = mc.level.getEntity(e.getKey());
             if (p == null) continue;
             if (home && s.phase() == 4 && p == mc.player && voidOn) continue; // still in the void: it has its own spiral there
             // going up they grow in over the last ticks of the gathering; coming home the spiral is still turning round the rider as they
             // come out of the void, and once they land it winds away from the top down to the ground over 0.55 s
-            float k = up ? (s.phase() == 1 ? smooth((now - s.since() - 28f) / 14f) : 1f) : (s.phase() == 4 ? 1f : 1f - smooth((now - s.phaseSince()) / 11f));
+            float k = up ? (s.phase() == 1 ? smooth((now - 28f) / 14f) : 1f) : (s.phase() == 4 ? 1f : 1f - smooth(since(mc.level, partial, s.phaseSince()) / 11f));
             if (k <= 0.01f) continue;
             double rise = up ? Mth.lerp(partial, p.yo, p.getY()) - s.startY() - 4.5 : 0, along = rise > 0 ? rise - 2.5 * (1 - Math.exp(-rise / 2.5)) : 0; // under a high ceiling an Ascend floats further than the ribbons reach: from 4.5 blocks up they ease into rising along
             ps.pushPose();
@@ -786,7 +798,7 @@ public final class TotkRide {
 
     /** The Descend's exit marker, drawn for the rider and anyone watching in the same space as {@link #layer}; it lies still while the rider twists. */
     public static void marker(PoseStack ps, VertexConsumer vc, AbstractClientPlayer p, RideClient.State s, float partial) {
-        float now = p.level().getGameTime() + partial, t = now - s.since(), tp = now - s.phaseSince();
+        float t = since(p.level(), partial, s.since()), now = t, tp = since(p.level(), partial, s.phaseSince());
         float h = (float) (Mth.lerp(partial, p.yo, p.getY()) - s.startY());
         ps.pushPose();
         ps.translate(0, 1.501, 0);

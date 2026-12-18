@@ -339,6 +339,7 @@ public final class AutoShots {
         ServerLevel level = com.botwclimb.common.Compat.level(p);
         p.setGameMode(GameType.SURVIVAL);
         p.setData(BotwClimb.ASCEND_LEARNED, true);
+        p.level().getServer().getWorldData().overworldData().setGameTime(470_000_000L); // a very old world: effects timed by the world's age in floats go by jumps there
         p.getInventory().clearContent();
         if (Boolean.getBoolean("botwclimb.armor")) { // -Parmor: leggings and boots, to see them bend with the knees
             p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_LEGGINGS));
