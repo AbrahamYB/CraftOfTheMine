@@ -159,6 +159,25 @@ public class AscendTests {
         h.succeed();
     }
 
+    /** Shift and the key where an Ascend came up is its Descend: the way down is used up, and no way back up is left behind. */
+    @GameTest(template = "empty")
+    public static void descendShiftUsesTheAscend(GameTestHelper h) {
+        var p = new net.neoforged.neoforge.common.util.FakePlayer(h.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "shift-test"));
+        p.setData(BotwClimb.ASCEND_LEARNED, true);
+        BlockPos at = h.absolutePos(new BlockPos(4, 1, 4));
+        double x = at.getX() + 0.5, y = at.getY(), z = at.getZ() + 0.5;
+        p.setPos(x, y, z);
+        Ascend.remember(p, x, y + 8, z);
+        p.setPos(x + 2, y + 8, z);
+        p.setOnGround(true);
+        Ascend.requestDown(p);
+        boolean used = !Ascend.canDescend(p), noWayUp = Ascend.wayUp(p) == null;
+        p.setPos(x, y, z);
+        boolean noUpBelow = Ascend.wayUp(p) == null;
+        if (!used || !noWayUp || !noUpBelow) h.fail("the Ascend was kept: " + used + " " + noWayUp + " " + noUpBelow);
+        h.succeed();
+    }
+
     /** The altar teaches Ascend for one Echo Shard, and takes nothing without one; creative players know it anyway. */
     @GameTest(template = "empty")
     public static void ascendLearnedForShard(GameTestHelper h) {

@@ -230,12 +230,7 @@ public final class Ascend {
             }
         }
         if (canDescend(p)) {
-            Back b = BACKS.get(p);
-            AABB at = box.move(b.sx - p.getX(), b.sy - p.getY(), b.sz - p.getZ());
-            if (!fits(p.level(), at)) return;
-            BACKS.remove(p);
-            if (b.fixed) keepUp(p, b);
-            AscendRide.start(p, true, b.sx, b.sy, b.sz, room(p.level(), at, 64), 0);
+            descend(p, box);
             return;
         }
         if (!knows(p)) return; // not learned yet: the key does nothing
@@ -246,15 +241,28 @@ public final class Ascend {
         AscendRide.start(p, false, t.x(), t.feetY(), t.z(), room(p.level(), at, 64), headroom(p, REACH + 1));
     }
 
+    /** Back down to where the Ascend that brought them here began, which uses that way up: nothing if the spot has been built over. */
+    private static boolean descend(ServerPlayer p, AABB box) {
+        Back b = BACKS.get(p);
+        AABB at = box.move(b.sx - p.getX(), b.sy - p.getY(), b.sz - p.getZ());
+        if (!fits(p.level(), at)) return false;
+        BACKS.remove(p);
+        if (b.fixed) keepUp(p, b);
+        AscendRide.start(p, true, b.sx, b.sy, b.sz, room(p.level(), at, 64), 0);
+        return true;
+    }
+
     /**
      * The Ascend key with Shift held: down into the nearest space below (see findBelow), wherever they stand and however they got there; never up. From the ground only, as
-     * the way back up leads to this very spot.
+     * the way back up leads to this very spot. Near where an Ascend came up it is that Ascend's Descend instead, so it is used up like any other.
      */
     public static void requestDown(ServerPlayer p) {
         if (!free(p) || !knows(p) || !p.onGround()) return;
         AABB box = p.getDimensions(net.minecraft.world.entity.Pose.STANDING).makeBoundingBox(p.position()); // Shift makes them sneak: the space must be high enough to stand in
+        if (canDescend(p) && descend(p, box)) return;
         net.minecraft.world.phys.Vec3 to = findBelow(p.level(), box);
         if (to == null) return;
+        BACKS.remove(p); // gone down from that zone some other way: the key up there must not pull them back later
         rememberUp(p, to.x, to.y, to.z);
         AscendRide.start(p, true, to.x, to.y, to.z, room(p.level(), box.move(to.subtract(p.position())), 64), 0);
     }
