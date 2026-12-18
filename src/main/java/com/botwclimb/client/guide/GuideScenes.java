@@ -62,7 +62,7 @@ public final class GuideScenes {
             CUT = LIFT + com.botwclimb.common.ascend.AscendRide.FLOAT_TICKS;
     private static final int ARRIVE = CUT + 20, UP_DONE = ARRIVE + 88;
     // coming back: the marker and the sink to the waist, the twist, pulled under; out of the ceiling falling and turning, set down, the landing
-    private static final int RING_AT = UP_DONE + 50, DOWN_KEY = RING_AT + 98, DOWN_AT = DOWN_KEY + 16, TWIST = DOWN_AT + com.botwclimb.common.ascend.AscendRide.GRAB_HOME;
+    private static final int RING_AT = UP_DONE + 50, SHIFT_AT = RING_AT + 98, DOWN_KEY = SHIFT_AT + 96, DOWN_AT = DOWN_KEY + 16, TWIST = DOWN_AT + com.botwclimb.common.ascend.AscendRide.GRAB_HOME;
     private static final int UNDER = TWIST + com.botwclimb.common.ascend.AscendRide.SINK_DELAY, EMERGE = UNDER + 8, FALL = 16, LAND = EMERGE + FALL;
     private static final int DOWN_DONE = LAND + 38, BEDROCK_AT = DOWN_DONE + 12;
     /** The cave's ceiling: its underside, its top, and the middle of the column the player goes through. */
@@ -157,7 +157,8 @@ public final class GuideScenes {
             s.arc(PX, GROUND + 0.03f, pz, 1.36f * ring, 1.45f * ring, 0f, 1f, 0xFF00F25A);
             s.arc(PX, GROUND + 0.02f, pz, 0f, 1.36f * ring, 0f, 1f, 0x2400F25A);
         }
-        s.note(t, RING_AT + 6, DOWN_KEY - 4, "ascend_back", PX + 1.3f, GROUND, pz + 0.5f, true);
+        s.note(t, RING_AT + 6, SHIFT_AT - 4, "ascend_back", PX + 1.3f, GROUND, pz + 0.5f, true);
+        s.note(t, SHIFT_AT + 2, DOWN_KEY - 4, "ascend_shift", PX + 1.3f, GROUND, pz + 0.5f, true, key);
         s.cross(t, BEDROCK_AT + 6, BEDROCK_AT + 96, PX, 4.5f, 3f);
         s.note(t, BEDROCK_AT + 8, BEDROCK_AT + 94, "ascend_stops", PX + 1.2f, 4.5f, 3f, true);
     });

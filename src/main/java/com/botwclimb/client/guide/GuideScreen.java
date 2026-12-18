@@ -417,12 +417,12 @@ public class GuideScreen extends Screen {
      * A note shown from {@code from} to {@code to}: a box beside a point of the scene with a line to it, fading in and out.
      * {@code right} puts the box to the right of the point.
      */
-    public void note(float t, float from, float to, String key, float x, float y, float z, boolean right) {
+    public void note(float t, float from, float to, String key, float x, float y, float z, boolean right, Object... args) {
         if (t < from || t > to) return;
         float a = Math.min(1f, Math.min((t - from) / 6f, (to - t) / 6f));
         if (a < 0.03f) return; // text that faint is drawn opaque by the font
         float[] at = project(x, y, z);
-        overlay.add(() -> drawNote(at, a, Component.translatable("gui.botwclimb.guide." + key), right));
+        overlay.add(() -> drawNote(at, a, Component.translatable("gui.botwclimb.guide." + key, args), right));
     }
 
     /** The right-click hint: a small mouse over a point, its right button lit, from {@code from} for 20 ticks. */

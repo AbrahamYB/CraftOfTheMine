@@ -100,5 +100,6 @@
   "gui.botwclimb.guide.ascend_stand": "Stand under a ceiling, at most 20 blocks over your head.",
   "gui.botwclimb.guide.ascend_through": "You pass through the blocks, up to 64 of them, and come out on top.",
   "gui.botwclimb.guide.ascend_back": "Within 4 blocks of where you came up, the same key takes you back down, even under a tree.",
+  "gui.botwclimb.guide.ascend_shift": "Shift + %1$s takes you down into a space below, even one you never came up from. It needs room to stand, at most 4 blocks to the side.",
   "gui.botwclimb.guide.ascend_stops": "Bedrock stops it. So does having no room to stand on top."
 }
