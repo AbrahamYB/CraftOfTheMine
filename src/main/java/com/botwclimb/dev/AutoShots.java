@@ -362,13 +362,17 @@ public final class AutoShots {
             if (ground.getFluidState().isEmpty() && (ground.is(Blocks.GRASS_BLOCK) || ground.is(Blocks.DIRT) || ground.is(Blocks.SAND) || ground.is(Blocks.STONE))) spot = new BlockPos(x, top, z);
         }
         if (spot == null) spot = p.blockPosition();
-        int high = Integer.getInteger("botwclimb.ascend.high", 7), floor = spot.getY() - high - 4; // -Pascend=<blocks>: how high the cave is; a tall one is filmed from right against a wall
+        int high = Integer.getInteger("botwclimb.ascend.high", 7), floor = spot.getY() - high - Integer.getInteger("botwclimb.ascend.over", 4); // -Pover=<blocks>: how much rock is over the cave // -Pascend=<blocks>: how high the cave is; a tall one is filmed from right against a wall
         for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) {
             level.setBlock(spot.offset(x, floor - 1 - spot.getY(), z), Blocks.STONE.defaultBlockState(), 2);
             for (int y = 0; y < high; y++) level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.AIR.defaultBlockState(), 2);
         }
         for (int y = Math.min(high - 1, 6); y < high; y += 7) for (int x = -3; x <= 3; x += 2) for (int z = -3; z <= 3; z += 2) // light all over, so the cave is bright
             level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.LIGHT.defaultBlockState(), 2);
+        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) for (int y = floor + high; y < spot.getY(); y++) { // solid overhead: no natural cave in what the ride passes through
+            var at = new BlockPos(spot.getX() + x, y, spot.getZ() + z);
+            if (level.getBlockState(at).getCollisionShape(level, at).isEmpty()) level.setBlock(at, Blocks.STONE.defaultBlockState(), 2);
+        }
         cave = new BlockPos(spot.getX(), floor, spot.getZ());
         for (int x = 1; x <= 7; x++) for (int z = -3; z <= 3; z++) for (int y = -10; y <= -2; y++) // a pit in solid stone under the cave, only its edge within reach of a Descend with Shift
             level.setBlock(cave.offset(x, y, z), (x >= 3 && x <= 6 && Math.abs(z) <= 2 && y >= -9 && y <= -5 ? (y == -5 ? Blocks.LIGHT : Blocks.AIR) : Blocks.STONE).defaultBlockState(), 2);

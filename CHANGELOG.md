@@ -15,6 +15,7 @@ inventory disappear, and there is no way back to a plot or to anything built on 
 ### Added
 * **Ascend.** Learn it at the stamina altar for one Echo Shard. Then press Z (you can rebind it) under a ceiling up to 20 blocks
   overhead to rise through it, through up to 64 blocks, and come out standing on top.
+  Through 8 blocks or fewer there is no void in between: you hit the ceiling and are on top.
 * **Descend.** Within 4 blocks of where you came up, the same key takes you back down, even if you walked off and came back.
 * **Shift + the Ascend key** takes you down into a space below you, even one you never came up from. It needs room to stand, at most
   4 blocks to the side. The key alone then brings you back up to the spot you left.

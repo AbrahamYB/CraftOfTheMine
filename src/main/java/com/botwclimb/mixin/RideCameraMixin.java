@@ -17,13 +17,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * follows them up but eases to a stop a little under the eyes: only as far as it needs, more when the view looks down (it hangs higher then).
  */
 @Mixin(Camera.class)
-public abstract class RideCameraMixin {
+public abstract class RideCameraMixin implements com.botwclimb.client.ascend.RideCamera {
     /** How far under the eyes (blocks) it stops: for a level view, and at most. */
     private static final double CLEAR = 0.5, CLEAR_MAX = 1.1;
 
     @Shadow private Entity entity;
     @Shadow private float eyeHeight;
     @Shadow private float eyeHeightOld;
+
+    @Override
+    public void botwclimb$onEyes() {
+        if (entity != null) eyeHeight = eyeHeightOld = entity.getEyeHeight();
+    }
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void botwclimb$clearOfCeiling(CallbackInfo ci) {

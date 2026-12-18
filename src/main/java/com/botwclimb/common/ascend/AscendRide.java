@@ -41,6 +41,8 @@ public final class AscendRide {
     public static final int HOLD_UP = HOLD + 14;
     /** The float's speed: FLOAT_SPEED at first, FLOAT_ACCEL more each tick (about 7 blocks in all, through three crossings of the ribbons). */
     public static final double FLOAT_SPEED = 0.02, FLOAT_ACCEL = 0.008;
+    /** An Ascend through at most this many blocks (the underside of the first one overhead to the top they land on) skips the void. */
+    public static final int BRIEF_SPAN = 8;
     /** Ticks a rider who came up is held after touching down: they crouch in a ripple, jump, land, and the landing glow plays (TotkRide). */
     public static final int ARRIVE = 88; // TotkRide's jump lands 44 ticks in (after the wait); the flames' last flakes are gone 44 ticks later
     /** Ticks a Descend waits in its marker before it starts to sink. */
@@ -61,6 +63,8 @@ public final class AscendRide {
     private static final class Ride {
         /** A Descend: the rider sinks through the ground; an Ascend floats up. */
         final boolean sink;
+        /** An Ascend through so little that there is no void: from the float straight onto the top. */
+        boolean brief;
         /** The ground the rider comes down to; the start of the ride until they have been moved. */
         double x, y, z;
         int phase = 1, t, phaseT;
@@ -103,6 +107,7 @@ public final class AscendRide {
     public static void start(ServerPlayer p, boolean down, double x, double y, double z, double room, double headroom) {
         if (isRiding(p)) return;
         Ride r = new Ride(p, down, new double[] {x, y, z}, room, headroom / FLOAT_HEIGHT);
+        r.brief = !down && y - (p.getBoundingBox().maxY + headroom) <= BRIEF_SPAN + 1e-3;
         RIDES.put(p.getUUID(), r);
         p.setNoGravity(true);
         p.getPersistentData().putBoolean(RIDING_TAG, true); // no gravity is saved with the player, so a ride cut short must be undone on the next login
@@ -160,6 +165,9 @@ public final class AscendRide {
                     p.noPhysics = true;
                     double sunk = r.y - p.getY();
                     if (sunk >= SINK_DEPTH || r.phaseT >= RISE_MAX + SINK_DELAY || r.phaseT > 6 + SINK_DELAY && sunk < 0.5 * (r.phaseT - SINK_DELAY)) next(p, r, 3);
+                } else if (r.brief && r.phaseT >= FLOAT_TICKS) {
+                    travel(p, r);
+                    next(p, r, 5);
                 } else {
                     int climb = r.phaseT - FLOAT_TICKS; // first the rider floats up to the ceiling (the clients cut to the void as that ends), then is held against it as long as the climb in the void lasts
                     double v = climb > 0 ? Math.min(MAX_SPEED, START_SPEED + ACCEL * climb)
@@ -306,6 +314,6 @@ public final class AscendRide {
     }
 
     private static void send(ServerPlayer p, Ride r) {
-        com.botwclimb.common.Net.toWatchers(p, new AscendRidePayload(p.getId(), r.phase, (float) r.y, r.sink ? 1 : 0), true);
+        com.botwclimb.common.Net.toWatchers(p, new AscendRidePayload(p.getId(), r.phase, (float) r.y, r.sink ? 1 : r.brief ? 2 : 0), true);
     }
 }

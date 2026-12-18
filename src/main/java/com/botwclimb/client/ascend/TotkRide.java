@@ -679,9 +679,9 @@ public final class TotkRide {
         }
         float tp = c - phaseClk, h = (float) (mc.player.getY() - s.startY());
         // an Ascend waits on the ground in the void for DROP_TICKS; a Descend comes out of it already falling (the drop starts a moment after the move) and once the camera has settled there (RideCameraMixin)
-        boolean want = phase == 3 || phase == 2 && tp >= (kind == 1 ? CUT_HOME : CUT_UP)
+        boolean want = !s.brief() && (phase == 3 || phase == 2 && tp >= (kind == 1 ? CUT_HOME : CUT_UP)
                 || phase == 4 && (h > land() || (kind == 0 ? tp < AscendRide.DROP_TICKS - 2
-                : mc.level.getGameTime() == s.phaseSince() || mc.player.getY() >= mc.player.yo && voidOn && mc.level.getGameTime() - s.phaseSince() < 8));
+                : mc.level.getGameTime() == s.phaseSince() || mc.player.getY() >= mc.player.yo && voidOn && mc.level.getGameTime() - s.phaseSince() < 8)));
         if (want && !voidOn) {
             voidOn = true;
             voidClk = c;
@@ -1651,6 +1651,10 @@ public final class TotkRide {
             shakeClk = clk();
         }
         if ((phase == 2 || voidOn) && kind == 1 && PLAYED.add("down:" + rideSince)) hear(mc, com.botwclimb.BotwClimb.SOUND_RIDE_VOID.get()); // coming home the recording starts as the rider starts turning in the marker, before the cut into the void
+        if (own != null && own.brief() && own.phase() == 5 && riderSound != null && PLAYED.add("brief:" + rideSince)) { // no void: the recording ends with its rumble, before the swell into the void
+            if (RECORDING) com.mojang.logging.LogUtils.getLogger().info("ride sound stopped at frame {}", com.botwclimb.dev.AutoShots.frame());
+            mc.getSoundManager().stop(riderSound);
+        }
         voidWas = voidOn;
         if (PLAYED.size() > 256) PLAYED.clear();
         long now = mc.level.getGameTime();

@@ -19,8 +19,8 @@ import java.util.Map;
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class RideClient {
-    /** since: game tick the ride began; phaseSince: game tick of the latest phase change; kind: 0 up (Ascend), 1 down (Descend). */
-    public record State(int phase, long since, long phaseSince, float startY, int kind) {
+    /** since: game tick the ride began; phaseSince: game tick of the latest phase change; kind: 0 up (Ascend), 1 down (Descend); brief: an Ascend with no void. */
+    public record State(int phase, long since, long phaseSince, float startY, int kind, boolean brief) {
         /** True while the rider is being carried up up (as against sinking through the ground, or coming down). */
         public boolean rising() {
             return phase == 2 && kind == 0;
@@ -54,9 +54,11 @@ public final class RideClient {
             RIDES.remove(p.entityId());
             return;
         }
+        if (p.kind() == 2 && p.phase() == 5 && mc.player != null && p.entityId() == mc.player.getId()) // no void to hide the move: the camera, lowered under the ceiling, is on the rider at once
+            ((RideCamera) mc.gameRenderer.getMainCamera()).botwclimb$onEyes();
         long now = mc.level.getGameTime();
         State old = RIDES.get(p.entityId());
-        RIDES.put(p.entityId(), new State(p.phase(), old == null ? now : old.since(), now, p.startY(), p.kind()));
+        RIDES.put(p.entityId(), new State(p.phase(), old == null ? now : old.since(), now, p.startY(), p.kind() == 1 ? 1 : 0, p.kind() == 2));
     }
 
     /**

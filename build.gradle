@@ -86,6 +86,7 @@ neoForge {
             if (project.hasProperty('cape')) systemProperty 'botwclimb.cape', 'true' // -Pcape: the rider wears a cape
             if (project.hasProperty('side')) systemProperty 'botwclimb.side', project.findProperty('side') ?: '80' // -Pside[=degrees]: the rider is drawn turned, to film a ride from the side
             if (project.findProperty('ascend')) systemProperty 'botwclimb.ascend.high', project.findProperty('ascend') // -Pascend=20: in a cave that many blocks high
+            if (project.findProperty('over')) systemProperty 'botwclimb.ascend.over', project.findProperty('over')
             if (project.hasProperty('shadow')) systemProperty 'botwclimb.shadow', 'true' // -Pshadow: shadow close-ups
             if (project.hasProperty('night')) systemProperty 'botwclimb.night', 'true' // -Pnight: the rides at midnight
             if (project.hasProperty('armor')) systemProperty 'botwclimb.armor', 'true' // -Parmor: the rider wears leggings and boots
