@@ -30,6 +30,8 @@ inventory disappear, and there is no way back to a plot or to anything built on 
   setting.
 
 ### Fixed
+* **The paraglider opens on a long fall.** After about a second of falling the server shut it the moment it opened, and holding Space
+  made it flash open and shut. It now opens on a new press of Space, not on one you were already holding.
 * **Rides stay smooth on very old worlds.** The ribbons, poses and cape jumped once a world had run for a very long time.
 
 ## 1.2

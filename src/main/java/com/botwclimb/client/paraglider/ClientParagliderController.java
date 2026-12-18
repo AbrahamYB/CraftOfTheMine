@@ -40,6 +40,7 @@ import org.joml.Quaternionf;
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class ClientParagliderController {
     private static boolean pushed;
+    private static boolean jumpHeld; // Space as of the tick before: only a new press opens the glider
 
     private ClientParagliderController() {}
 
@@ -57,6 +58,8 @@ public final class ClientParagliderController {
     //?}
         ParagliderData g = p.getData(BotwClimb.PARAGLIDER);
         InputChord chord = ChordInputHandler.PARAGLIDE;
+        boolean jumpWasHeld = jumpHeld;
+        jumpHeld = com.botwclimb.client.ClientCompat.jumping(in);
         chord.clearIfKeyUp(ChordInputHandler.keyPhysicallyDown());
         if (chord.takePending()) {
             if (ParagliderController.canSwitchFromElytra(p)) {
@@ -88,7 +91,7 @@ public final class ClientParagliderController {
             }
         }
         // a plain Space press after falling off a ledge opens the glider instead of vanilla's Elytra start
-        if (com.botwclimb.client.ClientCompat.jumping(in) && !g.gliding && p.fallDistance >= ParagliderConstants.OPEN_AFTER_FALL
+        if (jumpHeld && !jumpWasHeld && !chord.consumed() && !g.gliding && p.fallDistance >= ParagliderConstants.OPEN_AFTER_FALL
                 && !p.isFallFlying() && canOpen(p)) {
             setGliding(g, true);
             g.fresh = true;

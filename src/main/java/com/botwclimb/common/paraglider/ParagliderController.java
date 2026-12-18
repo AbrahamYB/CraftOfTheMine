@@ -170,6 +170,7 @@ public final class ParagliderController {
     }
 
     private static final double GLIDE_MAX_SINK = -1.0; // blocks per tick; the glide sinks far slower, free fall passes this in about 13 ticks
+    private static final int CATCH_TICKS = 10; // how long an opened glider has to slow a fast fall: the catch itself, and the way there and back
 
     /** Handles a client toggle request. Closing is always fine; opening must pass the same checks as the client. */
     public static void serverToggle(ServerPlayer p, boolean open) {
@@ -188,7 +189,8 @@ public final class ParagliderController {
         }
         g.gliding = open;
         g.groundTicks = 0;
-        if (p.getDeltaMovement().y > GLIDE_MAX_SINK) p.fallDistance = 0; // a player plunging faster than any glide keeps the fall
+        g.openTicks = 0;
+        if (p.getKnownMovement().y > GLIDE_MAX_SINK) p.fallDistance = 0; // a player plunging faster than any glide keeps the fall
         broadcast(p, open, false);
     }
 
@@ -198,13 +200,16 @@ public final class ParagliderController {
         ParagliderData g = p.getData(BotwClimb.PARAGLIDER);
         if (!g.gliding) return;
         g.groundTicks = p.onGround() ? g.groundTicks + 1 : 0;
+        g.openTicks++;
+        // as the client says it moved: the server's own velocity is gravity piling up unanswered and never slows for a glide
+        boolean plunging = p.getKnownMovement().y < GLIDE_MAX_SINK;
         if (!stateAllows(p) || g.groundTicks >= SERVER_GROUND_GRACE || p.getData(BotwClimb.CLIMB).sExhausted) { // the server's stamina account ran out
             g.gliding = false;
             broadcast(p, false, true);
-        } else if (p.getDeltaMovement().y < GLIDE_MAX_SINK) { // plunging faster than a glide ever sinks: not a glide, so close it and keep the fall damage
+        } else if (plunging && g.openTicks > CATCH_TICKS) { // plunging faster than a glide ever sinks: not a glide, so close it and keep the fall damage
             g.gliding = false;
             broadcast(p, false, true);
-        } else {
+        } else if (!plunging) { // while the canopy is still catching a fast fall, the fall is kept
             p.fallDistance = 0;
             if (p.connection != null) p.connection.aboveGroundTickCount = 0; // a glide the server's stamina account allows is not flying
         }
