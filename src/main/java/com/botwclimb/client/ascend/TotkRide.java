@@ -1172,6 +1172,7 @@ public final class TotkRide {
                     float[] q = {px[i], y0 - wds[i], pz[i], px[i], y0 + wds[i], pz[i], px[i + 1], y1 + wds[i + 1], pz[i + 1], px[i + 1], y1 - wds[i + 1], pz[i + 1]};
                     float yMid = (y0 + y1) * 0.5f, k = pass == 0 ? smooth((yMid - 0.9f) / 1.8f) : smooth((yMid - 0.2f) / 0.8f); // cyan near the ground (in the world only the lowest half block, as in the clips), the strand's own colour above
                     int cr = (int) Mth.lerp(k, 30f, sr), cg = (int) Mth.lerp(k, 215f, sg), cb = (int) Mth.lerp(k, 255f, sb);
+                    if (pass != 0) { cr = lighter(cr); cg = lighter(cg); cb = lighter(cb); } // in the world a quarter less dark than the deep green
                     float fade = (1f - (float) i / n * 0.4f) * Math.min(1f, grow * 3f) * smooth((yMid + 0.6f) / 0.8f) * smooth((height - 0.6f - yMid) / 2f); // thinner air higher up; both ends fade in, no cut-off
                     if (pass == 2) {
                         quadOnce(vc, pose, q, cr, cg, cb, (int) (220 * fade), 0f, 1f);
@@ -1180,6 +1181,7 @@ public final class TotkRide {
                     if (pass == 0) quad(vc, pose, widen(q, 0.3f), cr, cg, cb, (int) (150 * fade), 0f, 1f); // the void has no blended pass: the sheath is added as light too
                     // each strand's own glow, following it (no band over the lot): green, cyan near the ground, as the glow round the strands in the footage
                     int gr = (int) Mth.lerp(k, 30f, 40f), gg = (int) Mth.lerp(k, 190f, 225f), gb = (int) Mth.lerp(k, 230f, 90f);
+                    if (pass != 0) { gr = lighter(gr); gg = lighter(gg); gb = lighter(gb); }
                     if (pass == 0) quad(vc, pose, widen(q, 2f), gr, gg, gb, (int) (45 * fade), 0f, 1f);
                     else { int ga = (int) (28 * fade); quad(vc, pose, widen(q, 2f), lit(gr, ga), lit(gg, ga), lit(gb, ga), ga, 0f, 1f); } // in the world the light keeps the strength it asks for on every version
                     // the core: half as wide as the strand, so its coloured sides show, and only a third of the way to white
@@ -1200,10 +1202,15 @@ public final class TotkRide {
                 float x = pt[0] + pt[2] * out, z = pt[1] + pt[3] * out, yy = y + (hash(d, 65) - 0.5f) * 0.12f;
                 int a = (int) ((40 + 190 * (1f - u * u)) * (0.55f + 0.45f * (float) Math.sin(now * 0.5f + d * 1.3f)) * Math.min(1f, grow * 3f));
                 int sr = (int) Mth.lerp(gk, 20f, pass == 0 ? 10f : 30f), sg = pass == 0 ? 255 : (int) Mth.lerp(gk, 255f, 230f), sb = (int) Mth.lerp(gk, 230f, pass == 0 ? 140f : 90f); // in the world the dust is green like the strands
-                if (pass != 0) { sr = lit(sr, a); sg = lit(sg, a); sb = lit(sb, a); }
+                if (pass != 0) { sr = lit(lighter(sr), a); sg = lit(lighter(sg), a); sb = lit(lighter(sb), a); }
                 quad(vc, pose, new float[]{x - size, yy - size, z, x + size, yy - size, z, x + size, yy + size, z, x - size, yy + size, z}, sr, sg, sb, a, 0.3f, 0.7f);
             }
         }
+    }
+
+    /** A colour channel a quarter of the way to full. */
+    private static int lighter(int c) {
+        return c + (255 - c) / 4;
     }
 
     /**
