@@ -4,6 +4,34 @@ All notable changes to Craft of the Mine (CotM). The mod id stays `botwclimb`, s
 keep working across the rename. Versions are numbered like old Minecraft: 1.0, 1.1, 1.2, and so on. Use the same version on a server
 and on every client that joins it.
 
+## 1.3
+
+The Ascend update. The stamina altar now teaches Ascend, and the shrine terminals and plots are gone.
+For NeoForge on Minecraft 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11, 26.1.2, 26.2 and 26.3.
+
+**Before updating a 1.2 world, back it up.** The shrine terminals and the plots are removed: terminals in your world and in your
+inventory disappear, and there is no way back to a plot or to anything built on one.
+
+### Added
+* **Ascend.** Learn it at the stamina altar for one Echo Shard. Then press Z (you can rebind it) under a ceiling up to 20 blocks
+  overhead to rise through it, through up to 64 blocks, and come out standing on top.
+* **Descend.** Within 4 blocks of where you came up, the same key takes you back down, even if you walked off and came back.
+* **Shift + the Ascend key** takes you down into a space below you, even one you never came up from. It needs room to stand, at most
+  4 blocks to the side. The key alone then brings you back up to the spot you left.
+* **An Ascend lesson in the guide,** and a ? button on both of the altar's pages that opens its lesson.
+* **A rider's cape that moves like cloth** during Ascend and Descend (Minecraft 1.21.1 only).
+
+### Changed
+* **The altar screen has two pages,** Stamina and Ascend.
+* **The terminal ride is now Ascend and Descend,** with the same animations.
+
+### Removed
+* The shrine terminal, the plots, the friends list, the terminal's lesson and plot's lesson in the guide, and the "Moving outline"
+  setting.
+
+### Fixed
+* **Rides stay smooth on very old worlds.** The ribbons, poses and cape jumped once a world had run for a very long time.
+
 ## 1.2
 
 The guide update. It adds a guide inside the game, gives the altar a new look and new values, and rebuilds the terminal ride.

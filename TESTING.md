@@ -8,7 +8,7 @@ Start climbing: **hold the Climb key (default Shift + Space, rebind in Options >
 Controls while hanging: W/S up/down, A/D sideways, Space (release it first, then press) = climb jump, **Sneak = let go** (sprint no longer affects climbing).
 
 Automatic geometry check of the jump planner (no game window needed):
-`gradlew :1.21.1:runGameTestServer` – 66 headless tests (jump planning, ledge and long jumps, stamina, enchantment, server checks, packets). All must pass. Close the client first.
+`gradlew :1.21.1:runGameTestServer` – 68 headless tests (69 from 1.21.5) (jump planning, ledge and long jumps, stamina, enchantment, server checks, packets). All must pass. Close the client first.
 
 ## TEST 1 – basic wall
 Build a 12-high, 5-wide wall. Stand next to it and hold the Climb key for 0.2 s.
