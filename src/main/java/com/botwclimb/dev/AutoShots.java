@@ -173,21 +173,22 @@ public final class AutoShots {
             case 70 -> { // in a cave under real ground: Ascend to the surface, look round a moment, Descend back into the cave, then quit
                 if (wait >= 10) rec();
                 var ride = RideClient.get(mc.player.getId());
-                if (!EVERY && ride != null && (mc.level.getGameTime() - ride.since()) % 3 == 1) snap(String.format("%s_%03d.png", descended ? "down" : "up", mc.level.getGameTime() - ride.since()));
+                if (!EVERY && ride != null && (mc.level.getGameTime() - ride.since()) % 3 == 1) snap(String.format("%s_%03d.png", LEGS[leg], mc.level.getGameTime() - ride.since()));
                 if (wait == 30) server.execute(() -> com.botwclimb.common.ascend.Ascend.request(player()));
                 if (wait == 34 && RideClient.get(mc.player.getId()) == null) BotwClimb.LOGGER.warn("AutoShots: the Ascend did not start");
                 if (wait > 40 && RideClient.get(mc.player.getId()) == null && ++ascendAfter == 20) {
-                    if (descended) {
+                    BotwClimb.LOGGER.info("AutoShots: after {} at {}", LEGS[leg], player().position().subtract(net.minecraft.world.phys.Vec3.atLowerCornerOf(cave)));
+                    if (leg == LEGS.length - 1) {
                         BotwClimb.LOGGER.info("AutoShots finished");
                         mc.stop();
                         stage = 6;
                     } else {
-                        descended = true;
+                        boolean below = ++leg == 2; // still standing where the Ascend came up: the same key takes them back down; then with Shift into the pit below, and the key alone back up from it
                         ascendAfter = -1000;
-                        server.execute(() -> com.botwclimb.common.ascend.Ascend.request(player())); // still standing where the Ascend came up: the same key takes them back down
+                        server.execute(() -> { if (below) com.botwclimb.common.ascend.Ascend.requestDown(player()); else com.botwclimb.common.ascend.Ascend.request(player()); });
                     }
                 }
-                if (descended && ascendAfter < 0 && wait > 40 && RideClient.get(mc.player.getId()) != null) ascendAfter = 0; // count again once the Descend has begun
+                if (leg > 0 && ascendAfter < 0 && wait > 40 && RideClient.get(mc.player.getId()) != null) ascendAfter = 0; // count again once the Descend has begun
             }
             default -> { }
         }
@@ -330,7 +331,10 @@ public final class AutoShots {
 
     private static int ascendAfter;
 
-    private static boolean descended;
+    private static final String[] LEGS = {"up", "down", "below", "back"};
+    private static int leg;
+    /** The middle of the cave's floor. */
+    private static BlockPos cave;
 
     /** A land spot near the player, and a lit 7 x 7 room, 7 high, dug four blocks under its surface (real ground overhead), the player in the middle of it. */
     private static void prepareAscend() {
@@ -365,6 +369,9 @@ public final class AutoShots {
         }
         for (int y = Math.min(high - 1, 6); y < high; y += 7) for (int x = -3; x <= 3; x += 2) for (int z = -3; z <= 3; z += 2) // light all over, so the cave is bright
             level.setBlock(new BlockPos(spot.getX() + x, floor + y, spot.getZ() + z), Blocks.LIGHT.defaultBlockState(), 2);
+        cave = new BlockPos(spot.getX(), floor, spot.getZ());
+        for (int x = 1; x <= 7; x++) for (int z = -3; z <= 3; z++) for (int y = -10; y <= -2; y++) // a pit in solid stone under the cave, only its edge within reach of a Descend with Shift
+            level.setBlock(cave.offset(x, y, z), (x >= 3 && x <= 6 && Math.abs(z) <= 2 && y >= -9 && y <= -5 ? (y == -5 ? Blocks.LIGHT : Blocks.AIR) : Blocks.STONE).defaultBlockState(), 2);
         com.botwclimb.common.Compat.teleport(p, level, spot.getX() + 0.5, floor, spot.getZ() + (high > 7 ? 3.69 : 0.5), -90f, 8f);
     }
 

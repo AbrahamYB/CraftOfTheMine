@@ -8,7 +8,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
-/** Ascend, client side: the key (near where the last Ascend came up: Descend). The server does the rest (see common/ascend/Ascend). */
+/** Ascend, client side: the key (near where the last Ascend came up: Descend), and with Shift held only ever down. The server does the rest (see common/ascend/Ascend). */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class AscendClient {
     private AscendClient() {}
@@ -18,7 +18,7 @@ public final class AscendClient {
         Minecraft mc = Minecraft.getInstance();
         while (ClimbKeys.ASCEND.consumeClick()) {
             if (mc.player != null && mc.screen == null && com.botwclimb.client.ascend.RideClient.get(mc.player.getId()) == null)
-                ClientCompat.sendToServer(new AscendPayload());
+                ClientCompat.sendToServer(ClientCompat.shiftDown() ? new com.botwclimb.network.AscendDownPayload() : new AscendPayload());
         }
     }
 }

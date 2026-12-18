@@ -88,6 +88,77 @@ public class AscendTests {
         h.succeed();
     }
 
+    /** Solid ground 12 thick (its top at y 13), and the player's box standing on it at (4, 13, 4). */
+    private static AABB ground(GameTestHelper h) {
+        for (int x = 0; x <= 8; x++) for (int z = 0; z <= 8; z++) for (int y = 1; y <= 12; y++) h.setBlock(x, y, z, Blocks.STONE);
+        return player(h).move(0, 12, 0);
+    }
+
+    private static void room(GameTestHelper h, int x, int z, int floor, int height) {
+        for (int y = floor; y < floor + height; y++) h.setBlock(x, y, z, Blocks.AIR);
+    }
+
+    private static void below(GameTestHelper h, AABB box, double x, double y, double z, String what) {
+        var v = Ascend.findBelow(h.getLevel(), box);
+        BlockPos o = h.absolutePos(BlockPos.ZERO);
+        if (v == null || Math.abs(v.x - o.getX() - x) > 1e-6 || Math.abs(v.y - o.getY() - y) > 1e-6 || Math.abs(v.z - o.getZ() - z) > 1e-6) h.fail(what + ": " + (v == null ? "none" : v.subtract(o.getX(), o.getY(), o.getZ())));
+    }
+
+    /** Shift and the key: solid ground or a one-block gap is no space; a single free column 4 blocks off is, with its floor anywhere; straight below wins over a bump at the side; the level nearest below wins. */
+    @GameTest(template = "empty")
+    public static void descendBelowFindsSpace(GameTestHelper h) {
+        AABB box = ground(h);
+        h.setBlock(4, 0, 4, Blocks.BEDROCK);
+        if (Ascend.findBelow(h.getLevel(), box) != null) h.fail("went down into solid ground");
+        for (int x = 2; x <= 6; x++) for (int z = 2; z <= 6; z++) room(h, x, z, 10, 1);
+        if (Ascend.findBelow(h.getLevel(), box) != null) h.fail("took a space one block high");
+        room(h, 8, 8, 2, 2);
+        below(h, box, 8.5, 2, 8.5, "the one free column in the corner");
+        room(h, 5, 4, 4, 2);
+        room(h, 4, 4, 3, 2);
+        below(h, box, 4.5, 3, 4.5, "straight below, not the bump beside it");
+        room(h, 1, 4, 7, 2);
+        below(h, box, 1.5, 7, 4.5, "the nearest level");
+        h.setBlock(1, 11, 4, Blocks.BEDROCK);
+        below(h, box, 4.5, 3, 4.5, "not through bedrock");
+        h.setBlock(4, 3, 4, Blocks.LAVA);
+        var v = Ascend.findBelow(h.getLevel(), box);
+        if (v == null || v.x - h.absolutePos(BlockPos.ZERO).getX() == 4.5) h.fail("into lava: " + v);
+        h.succeed();
+    }
+
+    /** Lower ground down a slope is not a space below: there must be something solid over it. */
+    @GameTest(template = "empty")
+    public static void descendBelowNotDownhill(GameTestHelper h) {
+        AABB box = ground(h);
+        h.setBlock(4, 0, 4, Blocks.BEDROCK);
+        for (int x = 6; x <= 8; x++) for (int z = 0; z <= 8; z++) room(h, x, z, 6, 7);
+        for (int x = 0; x <= 8; x++) for (int z = 0; z <= 8; z++) h.setBlock(x, 1, z, Blocks.BEDROCK);
+        if (Ascend.findBelow(h.getLevel(), box) != null) h.fail("jumped down the slope");
+        h.succeed();
+    }
+
+    /** Down two levels: near each landing the key leads back up to exactly where they went down from there, not from anywhere else. */
+    @GameTest(template = "empty")
+    public static void descendBelowRemembersCentre(GameTestHelper h) {
+        var p = new net.neoforged.neoforge.common.util.FakePlayer(h.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "below-test"));
+        BlockPos at = h.absolutePos(new BlockPos(4, 40, 4));
+        double x = at.getX() + 0.3, y = at.getY(), z = at.getZ() + 0.7;
+        p.setPos(x, y, z);
+        Ascend.rememberUp(p, x + 4, y - 10, z);
+        p.setPos(x + 6, y - 10, z);
+        Ascend.rememberUp(p, x + 6, y - 20, z);
+        p.setPos(x + 5, y - 20, z + 1);
+        var up = Ascend.wayUp(p);
+        if (up == null || up.distanceTo(new net.minecraft.world.phys.Vec3(x + 6, y - 10, z)) > 1e-6) h.fail("wrong way up from the second level: " + up);
+        p.setPos(x + 3, y - 10, z - 1);
+        up = Ascend.wayUp(p);
+        if (up == null || up.distanceTo(new net.minecraft.world.phys.Vec3(x, y, z)) > 1e-6) h.fail("wrong way up from the first level: " + up);
+        p.setPos(x + 9, y - 10, z);
+        if (Ascend.wayUp(p) != null) h.fail("a way up from too far off");
+        h.succeed();
+    }
+
     /** The altar teaches Ascend for one Echo Shard, and takes nothing without one; creative players know it anyway. */
     @GameTest(template = "empty")
     public static void ascendLearnedForShard(GameTestHelper h) {

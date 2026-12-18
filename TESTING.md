@@ -162,6 +162,9 @@ champion, majora, demon_king.
 28. Under a ceiling at most 20 blocks over your head, press the Ascend key (Z): you float up into it, pass through the void and come
     out on top, crouched, then jump up. Third person the whole time; no controls until you land.
 29. Press the key again within 4 blocks (2 up or down): you sink back down to where you started.
+29b. Stand on the ground over a cave and press Shift + the key: you go down into the nearest space below, also when only one column of it within 4 blocks
+    each way has room to stand (2 high), and again from there into the next one down. The key alone takes you back up, level by level, to
+    exactly where you stood. With no such space (solid ground, a one-block gap, only a lower slope beside you) nothing happens, and Shift + the key never goes up.
 30. Ascend again, walk further off and come back, or die, change dimension or reconnect: the key no longer takes you down.
 31. Open sky, a ceiling too far up, or bedrock in the way: nothing happens.
 32. Die during the float: the void is gone from the screen with the death, and you respawn as normal.

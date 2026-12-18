@@ -85,6 +85,9 @@ public final class NetworkHandler {
         r.playToServer(AscendPayload.TYPE, AscendPayload.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) ctx.enqueueWork(() -> com.botwclimb.common.ascend.Ascend.request(sp));
         });
+        r.playToServer(AscendDownPayload.TYPE, AscendDownPayload.CODEC, (p, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer sp) ctx.enqueueWork(() -> com.botwclimb.common.ascend.Ascend.requestDown(sp));
+        });
     }
 
     /** Runs on the client; common classes only. */

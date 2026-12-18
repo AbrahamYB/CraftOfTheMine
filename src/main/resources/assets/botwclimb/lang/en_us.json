@@ -91,7 +91,7 @@
   "gui.botwclimb.altar.ascend.about": "Offer one Echo Shard to learn it: rise through the ceiling over your head.",
   "gui.botwclimb.altar.ascend.button": "Offer and learn",
   "gui.botwclimb.altar.ascend.learned": "Ascend learned",
-  "gui.botwclimb.altar.ascend.use": "Press [%s] under a ceiling to rise through it.",
+  "gui.botwclimb.altar.ascend.use": "Press [%1$s] under a ceiling to rise through it. Shift + [%1$s] takes you down into a space below.",
   "gui.botwclimb.altar.ascend.none": "You have no Echo Shard",
   "gui.botwclimb.altar.ascend.where": "Found in Ancient City chests",
   "gui.botwclimb.altar.err.no_shard": "You have no Echo Shard.",

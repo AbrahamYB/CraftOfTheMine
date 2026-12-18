@@ -12,7 +12,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * Ascend and Descend: up through the ceiling overhead onto its top, and (the same key again near where they came up) back down to where they began. This
+ * Ascend and Descend: up through the ceiling overhead onto its top, and (the same key again near where they came up) back down to where they began; with Shift held, down into the nearest space below. This
  * class only finds the spot and checks the player may go; {@link AscendRide} does the ride.
  */
 public final class Ascend {
@@ -82,28 +82,114 @@ public final class Ascend {
         return net.minecraft.world.phys.shapes.Shapes.collide(Direction.Axis.Y, box, e.level().getBlockCollisions(e, box.expandTowards(0, max, 0)), max);
     }
 
-    /** Where a player's last Ascend began and ended (so the same key takes them back down near the top). */
-    private record Back(Level level, double sx, double sy, double sz, double tx, double ty, double tz) {}
+    /**
+     * The nearest space below a player with this (standing) bounding box: under solid blocks, in any column up to BACK_RADIUS blocks each way across, at
+     * most DEPTH down, with room to stand, no liquid, and no unbreakable block on the way. The highest floor wins; among floors about as high
+     * (BACK_HEIGHT), the one nearest to straight below, so a bump at the cave's far side does not pull them over there. Null if there is none.
+     */
+    public static net.minecraft.world.phys.Vec3 findBelow(Level level, AABB box) {
+        double x = (box.minX + box.maxX) / 2, z = (box.minZ + box.maxZ) / 2;
+        int bx = Mth.floor(x), bz = Mth.floor(z), r = (int) BACK_RADIUS;
+        java.util.List<net.minecraft.world.phys.Vec3> found = new java.util.ArrayList<>();
+        double highest = Double.NEGATIVE_INFINITY;
+        for (int cx = bx - r; cx <= bx + r; cx++) for (int cz = bz - r; cz <= bz + r; cz++) {
+            net.minecraft.world.phys.Vec3 v = below(level, box, x, z, cx, cz);
+            if (v == null) continue;
+            found.add(v);
+            highest = Math.max(highest, v.y);
+        }
+        net.minecraft.world.phys.Vec3 best = null;
+        double near = Double.MAX_VALUE;
+        for (net.minecraft.world.phys.Vec3 v : found) {
+            double d = (v.x - x) * (v.x - x) + (v.z - z) * (v.z - z);
+            if (v.y < highest - BACK_HEIGHT || d >= near) continue;
+            near = d;
+            best = v;
+        }
+        return best;
+    }
 
-    /** The way back of everyone who came up somewhere. Only in memory, and for this very player: never saved, and gone once used, or they Ascend again, die or change dimension. */
+    /** The first spot in this column, under solid blocks below the feet, where the player can stand. */
+    private static net.minecraft.world.phys.Vec3 below(Level level, AABB box, double x, double z, int cx, int cz) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        double half = Math.min(box.getXsize() / 2 + 1e-4, 0.5), inX = Mth.clamp(x, cx + half, cx + 1 - half), inZ = Mth.clamp(z, cz + half, cz + 1 - half);
+        boolean own = cx == Mth.floor(x) && cz == Mth.floor(z), under = false; // under: past something solid, so in a space of its own and not just further down a hillside
+        int top = Mth.floor(box.minY - 1e-3);
+        for (int y = top; y >= top - DEPTH; y--) {
+            pos.set(cx, y, cz);
+            BlockState st = level.getBlockState(pos);
+            VoxelShape s = st.getCollisionShape(level, pos);
+            if (s.isEmpty()) continue;
+            double feet = y + s.max(Direction.Axis.Y);
+            if (under && feet + box.getYsize() <= box.minY) for (double[] to : new double[][] {{own ? x : cx + 0.5, own ? z : cz + 0.5}, {inX, inZ}, {cx + 0.5, cz + 0.5}}) {
+                AABB at = box.move(to[0] - x, feet - box.minY, to[1] - z);
+                if (fits(level, at) && !level.containsAnyLiquid(at)) return new net.minecraft.world.phys.Vec3(to[0], feet, to[1]);
+            }
+            if (st.getDestroySpeed(level, pos) < 0) return null; // bedrock: to stand on, but not to pass
+            under = true;
+        }
+        return null;
+    }
+
+    /** A way between a spot below (s) and one on top (t). {@code fixed}: made by going down with Shift, so the way up leads to that very spot on top again, not just straight up. */
+    private record Back(Level level, double sx, double sy, double sz, double tx, double ty, double tz, boolean fixed) {
+        boolean nearTop(ServerPlayer p) {
+            return level == p.level() && nearBack(p.getX() - tx, p.getY() - ty, p.getZ() - tz);
+        }
+
+        boolean nearBottom(ServerPlayer p) {
+            return level == p.level() && nearBack(p.getX() - sx, p.getY() - sy, p.getZ() - sz);
+        }
+    }
+
+    /** The way back down of everyone who came up somewhere. Only in memory, and for this very player: never saved, and gone once used, or they Ascend again, die or change dimension. */
     private static final java.util.Map<ServerPlayer, Back> BACKS = new java.util.WeakHashMap<>();
+    /** The ways back up of everyone who went down with Shift, the latest first (down several levels, the key leads back up through each of them). Kept as BACKS are. */
+    private static final java.util.Map<ServerPlayer, java.util.ArrayDeque<Back>> UPS = new java.util.WeakHashMap<>();
+    private static final int UPS_KEPT = 16;
 
     public static void remember(ServerPlayer p, double tx, double ty, double tz) {
-        BACKS.put(p, new Back(p.level(), p.getX(), p.getY(), p.getZ(), tx, ty, tz));
+        BACKS.put(p, new Back(p.level(), p.getX(), p.getY(), p.getZ(), tx, ty, tz, false));
     }
 
     public static boolean canDescend(ServerPlayer p) {
         Back b = BACKS.get(p);
-        return b != null && p.isAlive() && b.level == p.level() && nearBack(p.getX() - b.tx, p.getY() - b.ty, p.getZ() - b.tz);
+        return b != null && p.isAlive() && b.nearTop(p);
+    }
+
+    /** A player goes down from where they stand to this spot with Shift: from there the key alone brings them back to exactly here. */
+    public static void rememberUp(ServerPlayer p, double sx, double sy, double sz) {
+        keepUp(p, new Back(p.level(), sx, sy, sz, p.getX(), p.getY(), p.getZ(), true));
+    }
+
+    private static void keepUp(ServerPlayer p, Back b) {
+        var ups = UPS.computeIfAbsent(p, k -> new java.util.ArrayDeque<>());
+        ups.removeIf(u -> nearBack(u.sx - b.sx, u.sy - b.sy, u.sz - b.sz)); // the same spot below again: the latest way counts
+        ups.addFirst(b);
+        while (ups.size() > UPS_KEPT) ups.removeLast();
+    }
+
+    /** Where the key alone takes a player back up to: the spot they went down from with Shift, while they are near where that brought them; null if none. */
+    public static net.minecraft.world.phys.Vec3 wayUp(ServerPlayer p) {
+        Back b = up(p);
+        return b == null ? null : new net.minecraft.world.phys.Vec3(b.tx, b.ty, b.tz);
+    }
+
+    private static Back up(ServerPlayer p) {
+        var ups = UPS.get(p);
+        if (ups != null) for (Back b : ups) if (b.nearBottom(p)) return b;
+        return null;
     }
 
     /**
-     * Every tick of a player who is not riding: dying or changing dimension forgets the way back. Walking off does not: back inside the zone, the key is
+     * Every tick of a player who is not riding: dying or changing dimension forgets the ways back. Walking off does not: back inside the zone, the key is
      * Descend again, whatever hangs overhead (a tree they came up under).
      */
     public static void tick(ServerPlayer p) {
         Back b = BACKS.get(p);
         if (b != null && (!p.isAlive() || b.level != p.level())) BACKS.remove(p);
+        var ups = UPS.get(p);
+        if (ups != null && (!p.isAlive() || !ups.isEmpty() && ups.peekFirst().level != p.level())) UPS.remove(p);
     }
 
     /** How near (blocks, each way across, and up or down) the spot they came up at a player must be for the key to take them back down. */
@@ -120,21 +206,35 @@ public final class Ascend {
         return p.isCreative() || p.getData(BotwClimb.ASCEND_LEARNED);
     }
 
+    /** Whether this player may start a ride at all now. */
+    private static boolean free(ServerPlayer p) {
+        return !AscendRide.isRiding(p) && p.isAlive() && !p.isSpectator() && !p.isSleeping() && !p.isPassenger() && !p.isVehicle() && !p.isFallFlying()
+                && p.getData(BotwClimb.CLIMB).state == com.botwclimb.common.climb.ClimbState.NONE && !p.getData(BotwClimb.PARAGLIDER).gliding;
+    }
+
     /**
-     * The Ascend key, from the player's client. Near where their last Ascend came up, it is Descend: back down to where that
-     * Ascend began. Anywhere else it is Ascend. Every check is made here.
+     * The Ascend key, from the player's client. Near where going down with Shift brought them, it is the way back up to where they went down from. Near
+     * where their last Ascend came up, it is Descend: back down to where that Ascend began. Anywhere else it is Ascend. Every check is made here.
      */
     public static void request(ServerPlayer p) {
-        var climb = p.getData(BotwClimb.CLIMB);
-        if (AscendRide.isRiding(p)) return;
-        if (!p.isAlive() || p.isSpectator() || p.isSleeping() || p.isPassenger() || p.isVehicle() || p.isFallFlying()
-                || climb.state != com.botwclimb.common.climb.ClimbState.NONE || p.getData(BotwClimb.PARAGLIDER).gliding) return;
+        if (!free(p)) return;
         AABB box = p.getBoundingBox();
+        Back u = knows(p) ? up(p) : null;
+        if (u != null) {
+            AABB at = box.move(u.tx - p.getX(), u.ty - p.getY(), u.tz - p.getZ());
+            if (fits(p.level(), at)) { // built over since: then it is an Ascend like any other
+                UPS.get(p).remove(u);
+                BACKS.put(p, u);
+                AscendRide.start(p, false, u.tx, u.ty, u.tz, room(p.level(), at, 64), headroom(p, REACH + 1));
+                return;
+            }
+        }
         if (canDescend(p)) {
             Back b = BACKS.get(p);
             AABB at = box.move(b.sx - p.getX(), b.sy - p.getY(), b.sz - p.getZ());
             if (!fits(p.level(), at)) return;
             BACKS.remove(p);
+            if (b.fixed) keepUp(p, b);
             AscendRide.start(p, true, b.sx, b.sy, b.sz, room(p.level(), at, 64), 0);
             return;
         }
@@ -144,5 +244,18 @@ public final class Ascend {
         AABB at = box.move(t.x() - p.getX(), t.feetY() - box.minY, t.z() - p.getZ());
         remember(p, t.x(), t.feetY(), t.z());
         AscendRide.start(p, false, t.x(), t.feetY(), t.z(), room(p.level(), at, 64), headroom(p, REACH + 1));
+    }
+
+    /**
+     * The Ascend key with Shift held: down into the nearest space below (see findBelow), wherever they stand and however they got there; never up. From the ground only, as
+     * the way back up leads to this very spot.
+     */
+    public static void requestDown(ServerPlayer p) {
+        if (!free(p) || !knows(p) || !p.onGround()) return;
+        AABB box = p.getDimensions(net.minecraft.world.entity.Pose.STANDING).makeBoundingBox(p.position()); // Shift makes them sneak: the space must be high enough to stand in
+        net.minecraft.world.phys.Vec3 to = findBelow(p.level(), box);
+        if (to == null) return;
+        rememberUp(p, to.x, to.y, to.z);
+        AscendRide.start(p, true, to.x, to.y, to.z, room(p.level(), box.move(to.subtract(p.position())), 64), 0);
     }
 }
