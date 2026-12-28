@@ -295,7 +295,16 @@ public final class FabricPicker {
         com.botwclimb.client.ClientCompat.popPose(g);
     }
 
+    /** The potion effects the inventory lists on its right are pushed out past the menu, so the two never overlap. */
     @SubscribeEvent
+    public static void onEffects(ScreenEvent.RenderInventoryMobEffects event) {
+        if (!open || !(event.getScreen() instanceof AbstractContainerScreen<?> screen) || !shown(event) || !panelOnRight(screen)) return;
+        int push = PANEL_W + 4;
+        event.addHorizontalOffset(push);
+        if (event.getAvailableSpace() - push < 120) event.setCompact(true);
+    }
+
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.HIGHEST) // before other mods' side lists, which also take the wheel
     public static void onScroll(ScreenEvent.MouseScrolled.Pre event) {
         if (!shown(event) || !(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
         if (!insidePanel(screen, event.getMouseX(), event.getMouseY())) return;
@@ -303,7 +312,7 @@ public final class FabricPicker {
         event.setCanceled(true); // scrolling the menu must not also scroll anything under it
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.HIGHEST)
     public static void onClick(ScreenEvent.MouseButtonPressed.Pre event) {
         if (!shown(event) || !(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
         double mx = event.getMouseX(), my = event.getMouseY();

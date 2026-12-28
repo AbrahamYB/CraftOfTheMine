@@ -1,6 +1,7 @@
 {
   "ride_void": {"subtitle": "subtitles.botwclimb.ride_void", "sounds": ["botwclimb:ride/down"]},
   "ride_void_up": {"subtitle": "subtitles.botwclimb.ride_void", "sounds": ["botwclimb:ride/void_up"]},
+  "ride_void_up_brief": {"subtitle": "subtitles.botwclimb.ride_void", "sounds": ["botwclimb:ride/void_up_brief"]},
   "ride_arrive": {"subtitle": "subtitles.botwclimb.ride_arrive", "sounds": ["botwclimb:ride/arrive"]},
   "ride_arrive_rider": {"subtitle": "subtitles.botwclimb.ride_arrive", "sounds": ["botwclimb:ride/arrive_rider"]},
   "ride_land": {"subtitle": "subtitles.botwclimb.ride_land", "sounds": ["botwclimb:ride/down_land"]},

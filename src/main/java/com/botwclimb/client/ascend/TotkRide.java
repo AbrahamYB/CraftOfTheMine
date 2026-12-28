@@ -189,7 +189,7 @@ public final class TotkRide {
                         float[] l = rideLegs(m, mix(LEGS_HELD, LEGS_LET_GO, rel), kick(c, 14f, 0.3f), c, 1f);
                         apply(m, mix(ARMS_PRAY, ARMS_OPEN, rel), l, 0f, 0.45f * (1f - 0.5f * rel));
                     } else if (home) landed(m, (a - SPIN_STOP) / HOME_PACE); // the landing starts once the turn has stopped
-                    else arrive(m, a);
+                    else arrive(m, a, s.brief());
                 }
                 return;
             }
@@ -219,8 +219,9 @@ public final class TotkRide {
             a = mix(arms(cutIn), ARMS_PULL, pull);
             float[] set = mix(mix(LEGS_REST, LEGS_CROUCH, c), LEGS_HELD, held);
             if (com.botwclimb.client.PlayerJoints.joint(m.rightLeg) == null) { set[0] *= 0.6f; set[2] *= 0.6f; } // no knees (1.21.9 and later): a straight leg held that far out would be a kick
-            float tuck = smooth((cutIn + 18f) / 10f), pu = Mth.clamp((cutIn + 7f) / 14f, 0f, 1f), push = pu * pu * pu, kicks = smooth((cutIn - 7f) / 6f); // the raised knee is held a while after the rumble, then the knees come up high and a little wide, a beat, then both legs drive down together, gathering speed hard to the end (a push, not an ease); the push runs through the cut into the void, half of it on each side, and runs on into the swim
-            l = mix(mix(mix(set, LEGS_PULL, tuck), LEGS_PUSH, push), kick(legClock, 20f, 0.95f), kicks); // then both legs kick back and forth, as in swimming
+            boolean brief = s != null && s.brief();
+            float tuck = smooth(brief ? (cutIn + 25f) / 9f : (cutIn + 18f) / 10f), pu = Mth.clamp(brief ? (cutIn + 15f) / 9f : (cutIn + 7f) / 14f, 0f, 1f), push = brief ? pu * pu : pu * pu * pu, kicks = smooth(brief ? (cutIn + 7f) / 3f : (cutIn - 7f) / 6f); // a short ride: the big push comes later and takes longer, and the swim's kick follows at once, so the legs are still working as they go into the ceiling. // the raised knee is held a while after the rumble, then the knees come up high and a little wide, a beat, then both legs drive down together, gathering speed hard to the end (a push, not an ease); the push runs through the cut into the void, half of it on each side, and runs on into the swim
+            l = mix(mix(mix(set, LEGS_PULL, tuck), LEGS_PUSH, push), brief ? kick(cutIn + 7f, 9f, 1.15f) : kick(legClock, 20f, 0.95f), kicks); // then both legs kick back and forth, as in swimming
             l[1] += 0.35f * kicks; l[3] += 0.35f * kicks; // swimming the knees stay a little bent, never quite straight
             float give = 0.3f * ring(cutIn, 7f, 8f, 3f) * (1f - kicks); // the knees give a little as the push ends
             l[1] += give; l[3] += give;
@@ -382,11 +383,18 @@ public final class TotkRide {
         return u <= 0f ? 0f : (float) (Math.sin(u * 2 * Math.PI / period) * Math.exp(-u / decay));
     }
 
-    private static void arrive(net.minecraft.client.model.PlayerModel m, float a) {
+    private static void arrive(net.minecraft.client.model.PlayerModel m, float a, boolean brief) {
         float[] q = arrivePose(a);
         if (a > LANDS + 18f) return;
+        float out = brief ? smooth((a - 1f) / 9f) : 1f; // a short ride: out of the ground as the kick left them, the hands then coming down onto the rim
+        if (out < 1f) {
+            float legs = smooth(a / 6f);
+            for (int i = 0; i < 4; i++) q[i] = Mth.lerp(legs, LEGS_PUSH[i], q[i]);
+            for (int i = 0; i < 9; i++) q[4 + i] = Mth.lerp(out, ARMS_PRAY[i], q[4 + i]);
+            q[13] *= out;
+        }
         apply(m, java.util.Arrays.copyOfRange(q, 4, 13), java.util.Arrays.copyOfRange(q, 0, 4), q[13], 0f);
-        float hang = 1f - smooth((a - SPRING + 3f) / 4f); // sunk in, the legs hang straight from the hips as in the marker before a Descend (which leaves them to vanilla), not swung back with the lean; they go with it from just before the spring
+        float hang = out * (1f - smooth((a - SPRING + 3f) / 4f)); // sunk in, the legs hang straight from the hips as in the marker before a Descend (which leaves them to vanilla), not swung back with the lean; they go with it from just before the spring
         if (hang > 0f) {
             float back = 12f * (float) Math.sin(q[13]) * hang, up = 12f * (1f - (float) Math.cos(q[13])) * hang;
             m.rightLeg.z -= back; m.leftLeg.z -= back;
@@ -550,6 +558,8 @@ public final class TotkRide {
 
     /** Blocks a Descend's rider is drawn sunk into the ground while they wait in the marker: to the waist. */
     private static final float WAIST = 0.8f;
+    /** A short ride: how deep (blocks) the rider is under the top as they burst out, and as far again up into the ceiling below; and the ticks, at the end of the kick, that take them in. */
+    private static final float BRIEF_DEEP = 1.9f, BRIEF_KICK = 11f;
 
     public static float sunk(net.minecraft.world.entity.Entity p, float partial) {
         RideClient.State s = RideClient.get(p.getId());
@@ -557,6 +567,10 @@ public final class TotkRide {
         float t = since(p.level(), partial, s.since()), now = t, tp = since(p.level(), partial, s.phaseSince());
         if (s.kind() == 0 && s.phase() >= 4) { // arriving on top: crouched on the ground, then the jump (the crouch's lowering eases off in the air)
             float a = s.phase() == 4 ? 0f : tp, up = jump(a);
+            if (s.brief() && a < 12f) { // up from all the way under, carried a little past the waist and settling back into it
+                float left = 1f - Mth.clamp(a / 6f, 0f, 1f);
+                return WAIST + (BRIEF_DEEP - WAIST) * left * left - 0.25f * (float) Math.sin(Math.PI * Mth.clamp((a - 4f) / 8f, 0f, 1f));
+            }
             if (a < SPRING + 1f) return WAIST; // sunk in, exactly as deep as the marker before a Descend
             if (jumpRising(a)) return WAIST * (1f - up / 1.7f) - up; // one curve from waist deep up to the top: being pulled out of the ground and the jump are a single motion, not one stacked on the other (that stuttered)
             return legDrop(arrivePose(a)) * (1f - Math.min(1f, up / 0.3f)) - up; // the fall, and the landing's squat as the feet reach the ground
@@ -566,6 +580,10 @@ public final class TotkRide {
             if (s.phase() == 1) return WAIST * smooth((t - 3.4f) / 17f); // drawn down to the waist in under a second, as if something below pulls
             float x = Mth.clamp(tp / CUT_HOME, 0f, 1f);
             return WAIST + 0.6f * x * x; // the twist drags them on down from the waist to the shoulders, faster as it goes
+        }
+        if (s.brief() && s.phase() == 2) { // the kick drives them up into the ceiling and out of sight
+            float x = Mth.clamp((tp - CUT_UP + BRIEF_KICK) / BRIEF_KICK, 0f, 1f);
+            if (x > 0f) return -BRIEF_DEEP * x * x;
         }
         return 0.11f * crouch(s.phase() == 1 ? t - 44f : tp); // going up: the knees bend before the lift (the crouched legs are 1.8 pixels shorter)
     }
@@ -676,6 +694,7 @@ public final class TotkRide {
         if (s.phase() != phase) {
             phase = s.phase();
             phaseClk = c;
+            if (s.brief() && phase == 5) cutClk = c; // the same pale haze as coming out of the void
         }
         float tp = c - phaseClk, h = (float) (mc.player.getY() - s.startY());
         // an Ascend waits on the ground in the void for DROP_TICKS; a Descend comes out of it already falling (the drop starts a moment after the move) and once the camera has settled there (RideCameraMixin)
@@ -1623,12 +1642,22 @@ public final class TotkRide {
     /** The camera's jolt with the rumble, measured frame by frame on the footage (ascent.mp4 2.33 - 2.64 s): where the picture sits, as a share of the screen height (positive is down), 60 a second. */
     private static final float[] SHAKE = {0f, 0.054f, 0.059f, 0.051f, 0.036f, 0.020f, 0.005f, 0.016f, 0.031f, 0.043f, 0.053f, 0.053f, 0.032f, 0.009f, -0.021f, -0.023f, -0.014f, -0.009f, -0.001f, 0f};
 
+    /** A short ride: degrees the view tilts up after the rider as their kick takes them into the ceiling, and back down as they come out on top. */
+    private static float follow() {
+        Minecraft mc = Minecraft.getInstance();
+        RideClient.State s = mc.player == null ? null : RideClient.get(mc.player.getId());
+        if (s == null || !s.brief() || mc.level == null) return 0f;
+        float tp = since(mc.level, com.botwclimb.client.ClientCompat.partialTick(), s.phaseSince());
+        if (s.phase() == 2) return -14f * smooth((tp - CUT_UP + 16f) / 15f);
+        return s.phase() == 5 ? -14f * (1f - smooth(tp / 12f)) : 0f;
+    }
+
     /** Degrees to add to the camera's pitch now: the picture moves down by SHAKE's share of the screen when the camera looks up by that share of the field of view. */
     public static float shake() {
         float i = (clk() - shakeClk) * 3f; // ticks to 60ths of a second
-        if (i < 0f || i >= SHAKE.length - 1) return 0f;
+        if (i < 0f || i >= SHAKE.length - 1) return follow();
         int k = (int) i;
-        return -Mth.lerp(i - k, SHAKE[k], SHAKE[k + 1]) * Minecraft.getInstance().options.fov().get();
+        return follow() - Mth.lerp(i - k, SHAKE[k], SHAKE[k + 1]) * Minecraft.getInstance().options.fov().get();
     }
 
     /**
@@ -1647,14 +1676,10 @@ public final class TotkRide {
             touched = touching;
         } else touched = false;
         if (kind == 0 && (rumble || voidOn) && PLAYED.add("up:" + rideSince)) {
-            hear(mc, com.botwclimb.BotwClimb.SOUND_RIDE_VOID_UP.get());
+            hear(mc, own != null && own.brief() ? VOID_UP_BRIEF : com.botwclimb.BotwClimb.SOUND_RIDE_VOID_UP.get());
             shakeClk = clk();
         }
         if ((phase == 2 || voidOn) && kind == 1 && PLAYED.add("down:" + rideSince)) hear(mc, com.botwclimb.BotwClimb.SOUND_RIDE_VOID.get()); // coming home the recording starts as the rider starts turning in the marker, before the cut into the void
-        if (own != null && own.brief() && own.phase() == 5 && riderSound != null && PLAYED.add("brief:" + rideSince)) { // no void: the recording ends with its rumble, before the swell into the void
-            if (RECORDING) com.mojang.logging.LogUtils.getLogger().info("ride sound stopped at frame {}", com.botwclimb.dev.AutoShots.frame());
-            mc.getSoundManager().stop(riderSound);
-        }
         voidWas = voidOn;
         if (PLAYED.size() > 256) PLAYED.clear();
         long now = mc.level.getGameTime();
@@ -1678,6 +1703,9 @@ public final class TotkRide {
     }
 
     private static net.minecraft.client.resources.sounds.SoundInstance riderSound;
+    /** A short ride's cut of the void's recording: the rumble and the swell of passing through, gone before the void's hum. Not registered: only this client plays it. */
+    private static final net.minecraft.sounds.SoundEvent VOID_UP_BRIEF = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.botwclimb.BotwClimb.MOD_ID, "ride_void_up_brief"));
 
     /** The rider's own ride sound: not placed in the world and not tied to the player. */
     private static void hear(Minecraft mc, net.minecraft.sounds.SoundEvent sound) {
