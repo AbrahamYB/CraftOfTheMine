@@ -58,6 +58,8 @@ public final class AscendRide {
     /** Ticks a Descend's drop waits at most for the rider's game to show the spot (a client without the mod never says). */
     private static final int LOAD_WAIT = 60;
     private static final String RIDING_TAG = BotwClimb.MOD_ID + ":ascend_ride";
+    /** Where a Descend began, saved with the player until they are moved: cut off before that, they are inside the ground. */
+    private static final String START_TAG = BotwClimb.MOD_ID + ":ascend_start_";
     private static final Map<UUID, Ride> RIDES = new HashMap<>();
 
     private static final class Ride {
@@ -68,6 +70,8 @@ public final class AscendRide {
         /** The ground the rider comes down to; the start of the ride until they have been moved. */
         double x, y, z;
         int phase = 1, t, phaseT;
+        /** The rider has been moved to the spot. */
+        boolean moved;
         /** Descend: the rider's game shows the spot they were moved to; until then (at most LOAD_WAIT ticks) the drop waits at the top, or a slow load would hide most of it. */
         boolean loaded;
         int waited;
@@ -111,6 +115,11 @@ public final class AscendRide {
         RIDES.put(p.getUUID(), r);
         p.setNoGravity(true);
         p.getPersistentData().putBoolean(RIDING_TAG, true); // no gravity is saved with the player, so a ride cut short must be undone on the next login
+        if (down) {
+            p.getPersistentData().putDouble(START_TAG + "x", r.x);
+            p.getPersistentData().putDouble(START_TAG + "y", r.y);
+            p.getPersistentData().putDouble(START_TAG + "z", r.z);
+        }
         send(p, r);
     }
 
@@ -212,6 +221,8 @@ public final class AscendRide {
     private static void travel(ServerPlayer p, Ride r) {
         r.loaded = false;
         r.waited = 0;
+        r.moved = true;
+        forgetStart(p);
         r.x = r.spot[0];
         r.y = r.spot[1];
         r.z = r.spot[2];
@@ -246,7 +257,17 @@ public final class AscendRide {
         p.getPersistentData().remove(RIDING_TAG);
         p.setNoGravity(false);
         p.setDeltaMovement(0, 0, 0);
+        var data = p.getPersistentData();
+        if (data.contains(START_TAG + "y")) { // the game stopped while they sank: back to where they began
+            p.teleportTo(com.botwclimb.common.Compat.getDouble(data, START_TAG + "x"), com.botwclimb.common.Compat.getDouble(data, START_TAG + "y"),
+                    com.botwclimb.common.Compat.getDouble(data, START_TAG + "z"));
+            forgetStart(p);
+        }
         setDown(p);
+    }
+
+    private static void forgetStart(ServerPlayer p) {
+        for (String axis : new String[] {"x", "y", "z"}) p.getPersistentData().remove(START_TAG + axis);
     }
 
     /** A rider who died must not keep the ride: the respawned player has the same id. */
@@ -255,6 +276,7 @@ public final class AscendRide {
         if (!(event.getEntity() instanceof ServerPlayer p) || !RIDES.containsKey(p.getUUID())) return;
         RIDES.remove(p.getUUID());
         p.getPersistentData().remove(RIDING_TAG);
+        forgetStart(p);
         p.setNoGravity(false);
         p.noPhysics = false;
     }
@@ -291,6 +313,8 @@ public final class AscendRide {
         p.noPhysics = false;
         p.setDeltaMovement(0, 0, 0);
         p.hurtMarked = true;
+        forgetStart(p);
+        if (r.sink && !r.moved) p.teleportTo(r.x, r.y, r.z); // cut off while still in the ground (or wherever a modified client went from there): back to where they began
         setDown(p);
         com.botwclimb.common.Net.toWatchers(p, new AscendRidePayload(p.getId(), 0, (float) r.y, r.sink ? 1 : 0), true);
     }

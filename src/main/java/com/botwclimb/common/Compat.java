@@ -25,6 +25,15 @@ public final class Compat {
         //?}
     }
 
+    /** A number saved in a tag, 0 if it is not there. */
+    public static double getDouble(net.minecraft.nbt.CompoundTag tag, String key) {
+        //? if >=1.21.5 {
+        /*return tag.getDoubleOr(key, 0);
+        *///?} else {
+        return tag.getDouble(key);
+        //?}
+    }
+
     /** The result of a block use that did something. */
     public static InteractionResult success(Level level) {
         //? if >=1.21.2 {

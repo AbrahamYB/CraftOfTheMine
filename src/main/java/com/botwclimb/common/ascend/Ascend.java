@@ -78,7 +78,11 @@ public final class Ascend {
 
     /** How far this entity can rise before its head meets a block, at most {@code max}. */
     public static double headroom(net.minecraft.world.entity.Entity e, double max) {
-        AABB box = e.getBoundingBox();
+        return headroom(e, e.getBoundingBox(), max);
+    }
+
+    /** The same for this entity if it stood in {@code box}. */
+    public static double headroom(net.minecraft.world.entity.Entity e, AABB box, double max) {
         return net.minecraft.world.phys.shapes.Shapes.collide(Direction.Axis.Y, box, e.level().getBlockCollisions(e, box.expandTowards(0, max, 0)), max);
     }
 

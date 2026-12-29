@@ -1102,6 +1102,28 @@ public class ClimbPlannerTests {
         h.succeed();
     }
 
+    /** A Descend cut off while the rider is inside the ground (they left, or the server stopped) puts them back where it began. */
+    @GameTest(template = "empty")
+    public static void descendCutOffInTheGroundGoesBack(GameTestHelper h) {
+        for (int y = 0; y <= 4; y++) for (int x = 4; x <= 6; x++) for (int z = 4; z <= 6; z++) h.setBlock(x, y, z, Blocks.STONE);
+        Vec3 top = h.absoluteVec(new Vec3(5.5, 5.0, 5.5)), inside = h.absoluteVec(new Vec3(5.5, 1.0, 5.5));
+        var p = new net.neoforged.neoforge.common.util.FakePlayer(h.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "rider")) {
+            @Override
+            public void teleportTo(double x, double y, double z) { // a fake player's connection ignores teleports
+                setPos(x, y, z);
+            }
+        };
+        p.setPos(top);
+        com.botwclimb.common.ascend.AscendRide.start(p, true, inside.x, inside.y - 20, inside.z, 0, 0);
+        p.setPos(inside);
+        com.botwclimb.common.ascend.AscendRide.onLogin(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent(p)); // as after a crash: only what was saved counts
+        if (p.position().distanceTo(top) > 0.1) h.fail("after a crash mid-sink the rider must be back at the start, not at " + p.position());
+        p.setPos(inside);
+        com.botwclimb.common.ascend.AscendRide.onLogout(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(p));
+        if (p.position().distanceTo(top) > 0.1) h.fail("leaving mid-sink must put the rider back at the start, not at " + p.position());
+        h.succeed();
+    }
+
     /** A client that says it is in the air while it stands on the ground gets no bullet time, and bullet time does not run for ever. */
     @GameTest(template = "empty", timeoutTicks = 520)
     public static void bulletHeartbeatIsCheckedByTheServer(GameTestHelper h) {

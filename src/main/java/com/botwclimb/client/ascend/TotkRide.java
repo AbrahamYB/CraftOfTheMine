@@ -810,9 +810,15 @@ public final class TotkRide {
             ps.pushPose();
             ps.translate(Mth.lerp(partial, p.xo, p.getX()) - cam.x, s.startY() + 0.03 + along - cam.y, Mth.lerp(partial, p.zo, p.getZ()) - cam.z);
             ps.scale(0.9375f, 0.9375f, 0.9375f); // the size they had when drawn with the player model
-            helix(vc, ps.last(), now * (home ? 0.3f : 0.2f), k, body ? 2 : 1); // coming home it turns faster, with the rider
+            helix(vc, ps.last(), now * (home ? 0.3f : 0.2f), k, body ? 2 : 1, (float) (roof(p, s.startY()) - along - 0.03) / 0.9375f); // coming home it turns faster, with the rider
             ps.popPose();
         }
+    }
+
+    /** Blocks from the ground a ride began on (or a Descend ends on) up to the ceiling over the rider; more than the ribbons' height if there is none that near. */
+    private static double roof(Entity p, float ground) {
+        var size = p.getDimensions(net.minecraft.world.entity.Pose.STANDING);
+        return size.height() + com.botwclimb.common.ascend.Ascend.headroom(p, size.makeBoundingBox(p.getX(), ground, p.getZ()), com.botwclimb.common.ascend.Ascend.REACH + 1);
     }
 
     /** The Descend's exit marker, drawn for the rider and anyone watching in the same space as {@link #layer}; it lies still while the rider twists. */
@@ -1149,6 +1155,9 @@ public final class TotkRide {
         }
     }
 
+    /** Blocks of ribbon there are at least round a rider in the world, however low the ceiling: nearly two crossings. */
+    private static final float LOOPS = 5.5f;
+
     /**
      * The double helix: two big ribbons crossing round the rider. Each ribbon is like a lock of long hair: fourteen separate strands, some
      * thick and most thin, that gather into three bundles and fan apart again along its length, so they join into broad bands yet stay
@@ -1157,15 +1166,19 @@ public final class TotkRide {
      * coloured sheath, so it keeps its colour on a bright sky, with a thin core added as light down its middle (the rule for glowing
      * effects in the game-vfx skill: blended body, small additive core). {@code grow} (0..1) is how much has unwound upward; {@code now}
      * runs at a fifth of game ticks, so it turns and wanders slowly. 16 blocks tall, a crossing every 3 blocks.
+     * {@code top}: the ceiling, in blocks: they stop at it, and under a low one they wind closer, so there are still whole loops round the rider.
      * {@code pass}: 0 the void (all added as light, on its dark background); in the world 2 draws the sheaths (blended) and 1 the cores.
      */
-    private static void helix(VertexConsumer vc, PoseStack.Pose pose, float now, float grow, int pass) {
-        float height = 16f * grow, twist = -1.05f, dir = -1f; // counter-clockwise seen from above, winding and turning (the footage)
+    private static void helix(VertexConsumer vc, PoseStack.Pose pose, float now, float grow, int pass, float top) {
+        boolean capped = top < 15.4f;
+        top = Math.max(top, 1f);
+        float squeeze = capped ? Math.max(1f, LOOPS / top) : 1f, full = capped ? top * squeeze + 0.6f : 16f; // y below runs along the unsqueezed ribbons; what is drawn is y / squeeze
+        float height = full * grow, twist = -1.05f, dir = -1f; // counter-clockwise seen from above, winding and turning (the footage)
         // a segment every 0.12 blocks: the ribbon turns about 7 degrees per segment, still a smooth curve. Each strand is one ribbon standing
         // up (its width vertical) and each point is worked out once and shared by the two segments that meet there: a frame's worth of
         // spiral is about a seventh of what it was (it lagged)
         int n = Math.max(48, (int) Math.ceil(height / 0.12f));
-        float[] px = new float[n + 1], pz = new float[n + 1], wds = new float[n + 1];
+        float[] px = new float[n + 1], py = new float[n + 1], pz = new float[n + 1], wds = new float[n + 1];
         for (int rib = 0; rib < 2; rib++) {
             for (int st = 0; st < 10; st++) {
                 int seed = st + rib * 31, group = st % 3;
@@ -1184,15 +1197,17 @@ public final class TotkRide {
                     float[] pt = strand(rib, y, now, 0.3f * off * (rib == 0 ? 1 : -1), 0.12f * off * (float) Math.cos(st * 1.7f), 0, twist, dir); // all strands share the ribbon's wander (0); they part only by off
                     px[i] = pt[0];
                     pz[i] = pt[1];
+                    py[i] = y / squeeze + (rib == 0 ? 1 : -1) * 0.286f * off * (1f - 1f / squeeze); // wound closer the strands would close up into one cord: this keeps the band as broad
+                    if (capped) py[i] = Math.min(py[i], top);
                     wds[i] = wd0 * (0.7f + 0.3f * (float) Math.sin(y * 1.9f + st * 2.3f)) * (pass == 2 ? 1.3f : pass == 0 && EYES ? 2.4f : 1f); // pass 2: the coloured sheath round the core; the void up to 1.21.1: wider, as its light is no longer added whole
                 }
                 for (int i = 0; i < n; i++) {
                     float y0 = -0.6f + i * height / n, y1 = -0.6f + (i + 1) * height / n;
-                    float[] q = {px[i], y0 - wds[i], pz[i], px[i], y0 + wds[i], pz[i], px[i + 1], y1 + wds[i + 1], pz[i + 1], px[i + 1], y1 - wds[i + 1], pz[i + 1]};
-                    float yMid = (y0 + y1) * 0.5f, k = pass == 0 ? smooth((yMid - 0.9f) / 1.8f) : smooth((yMid - 0.2f) / 0.8f); // cyan near the ground (in the world only the lowest half block, as in the clips), the strand's own colour above
+                    float[] q = {px[i], py[i] - wds[i], pz[i], px[i], py[i] + wds[i], pz[i], px[i + 1], py[i + 1] + wds[i + 1], pz[i + 1], px[i + 1], py[i + 1] - wds[i + 1], pz[i + 1]};
+                    float yMid = (y0 + y1) * 0.5f, k = pass == 0 ? smooth((yMid - 0.9f) / 1.8f) : smooth((yMid / squeeze - 0.2f) / 0.8f); // cyan near the ground (in the world only the lowest half block, as in the clips), the strand's own colour above
                     int cr = (int) Mth.lerp(k, 30f, sr), cg = (int) Mth.lerp(k, 215f, sg), cb = (int) Mth.lerp(k, 255f, sb);
                     if (pass != 0) { cr = lighter(cr); cg = lighter(cg); cb = lighter(cb); } // in the world a quarter less dark than the deep green
-                    float fade = (1f - (float) i / n * 0.4f) * Math.min(1f, grow * 3f) * smooth((yMid + 0.6f) / 0.8f) * smooth((height - 0.6f - yMid) / 2f); // thinner air higher up; both ends fade in, no cut-off
+                    float fade = (1f - (capped ? (yMid + 0.6f) / 16f : (float) i / n) * 0.4f) * Math.min(1f, grow * 3f) * smooth((yMid + 0.6f) / 0.8f) * smooth((height - 0.6f - yMid) / (capped ? 0.4f * squeeze : 2f)); // thinner air higher up; both ends fade in, no cut-off
                     if (pass == 2) {
                         quadOnce(vc, pose, q, cr, cg, cb, (int) (220 * fade), 0f, 1f);
                         continue;
@@ -1212,13 +1227,14 @@ public final class TotkRide {
         if (pass == 2) return;
         // the grain: specks densest against the ribbon and thinning out away from it, so together they read as a gradient hugging the edge
         for (int rib = 0; rib < 2; rib++) {
-            for (int d = 0; d < 1500; d++) { // green dust hugging each ribbon (the footage's haze round the strands)
+            for (int d = 0; d < 1500 * full / 16f; d++) { // green dust hugging each ribbon (the footage's haze round the strands)
                 float y = -0.6f + height * hash(d + rib * 1500, 61);
                 float[] pt = strand(rib, y, now, 0f, 0f, 0, twist, dir);
-                float u = hash(d, 62), side = hash(d, 66) < 0.5f ? -1f : 1f, gk = pass == 0 ? smooth((y - 0.9f) / 1.8f) : smooth((y - 0.2f) / 0.8f);
+                float u = hash(d, 62), side = hash(d, 66) < 0.5f ? -1f : 1f, gk = pass == 0 ? smooth((y - 0.9f) / 1.8f) : smooth((y / squeeze - 0.2f) / 0.8f);
                 float out = side * (0.06f + 0.32f * u * u); // a fine dense spray hugging the ribbon // squared: dense against the ribbon, thinning out to the side
                 float size = 0.01f + 0.015f * hash(d, 63) * hash(d, 63);
-                float x = pt[0] + pt[2] * out, z = pt[1] + pt[3] * out, yy = y + (hash(d, 65) - 0.5f) * 0.12f;
+                float x = pt[0] + pt[2] * out, z = pt[1] + pt[3] * out, yy = y / squeeze + (hash(d, 65) - 0.5f) * 0.12f;
+                if (capped && yy > top) continue;
                 int a = (int) ((40 + 190 * (1f - u * u)) * (0.55f + 0.45f * (float) Math.sin(now * 0.5f + d * 1.3f)) * Math.min(1f, grow * 3f));
                 int sr = (int) Mth.lerp(gk, 20f, pass == 0 ? 10f : 30f), sg = pass == 0 ? 255 : (int) Mth.lerp(gk, 255f, 230f), sb = (int) Mth.lerp(gk, 230f, pass == 0 ? 140f : 90f); // in the world the dust is green like the strands
                 if (pass != 0) { sr = lit(lighter(sr), a); sg = lit(lighter(sg), a); sb = lit(lighter(sb), a); }
@@ -1524,7 +1540,7 @@ public final class TotkRide {
         ps.scale(1.8f, 1f, 1.8f);
         ps.translate(0, -13f + dir * (time * 0.01f % 5f), 0); // as drawHelix3d placed it
         com.botwclimb.client.GuiShapes.begin(g);
-        helix(new Flat(w, h), ps.last(), time * 0.2f, 2.4f, 0); // the same spiral as in the world before the cut
+        helix(new Flat(w, h), ps.last(), time * 0.2f, 2.4f, 0, 99f); // the same spiral as in the world before the cut
         com.botwclimb.client.GuiShapes.end();
     }
     *///?}
@@ -1562,7 +1578,7 @@ public final class TotkRide {
         ps.translate(0, -13f + dir * (time * 0.01f % 5f), 0); // 26 blocks long, middle at the screen's middle; it creeps up to 5 blocks the way the rider travels, never far enough to show an end
         com.botwclimb.client.Buffers buffers = com.botwclimb.client.ClientCompat.immediateBuffers(mc);
         VertexConsumer vc = buffers.getBuffer(glow());
-        helix(vc, ps.last(), time * 0.2f, 2.4f, 0); // the same spiral as in the world before the cut
+        helix(vc, ps.last(), time * 0.2f, 2.4f, 0, 99f); // the same spiral as in the world before the cut
         buffers.endBatch(glow());
         mv.popMatrix();
         //? if <1.21.2
@@ -1910,7 +1926,7 @@ public final class TotkRide {
 
     /** The double helix going up; {@code pass} 2 the sheaths ({@link #bodyType}), 1 the cores ({@link #glowType}). */
     public static void lessonHelix(VertexConsumer vc, PoseStack.Pose pose, float now, float grow, int pass) {
-        helix(vc, pose, now, grow, pass);
+        helix(vc, pose, now, grow, pass, 99f);
     }
 
     /** The ripple a Descend's rider sinks into, and a rider who came up crouches in ({@link #markerType}). */
