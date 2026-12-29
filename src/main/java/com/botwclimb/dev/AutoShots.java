@@ -172,13 +172,14 @@ public final class AutoShots {
             }
             case 70 -> { // in a cave under real ground: Ascend to the surface, look round a moment, Descend back into the cave, then quit
                 if (wait >= 10) rec();
+                if (Boolean.getBoolean("botwclimb.rain")) mc.level.setRainLevel(1f); // -Prain: full rain at once
                 var ride = RideClient.get(mc.player.getId());
                 if (!EVERY && ride != null && (mc.level.getGameTime() - ride.since()) % 3 == 1) snap(String.format("%s_%03d.png", LEGS[leg], mc.level.getGameTime() - ride.since()));
                 if (wait == 30) server.execute(() -> com.botwclimb.common.ascend.Ascend.request(player()));
                 if (wait == 34 && RideClient.get(mc.player.getId()) == null) BotwClimb.LOGGER.warn("AutoShots: the Ascend did not start");
                 if (wait > 40 && RideClient.get(mc.player.getId()) == null && ++ascendAfter == 20) {
                     BotwClimb.LOGGER.info("AutoShots: after {} at {}", LEGS[leg], player().position().subtract(net.minecraft.world.phys.Vec3.atLowerCornerOf(cave)));
-                    if (leg == LEGS.length - 1) {
+                    if (leg == Integer.getInteger("botwclimb.legs", LEGS.length) - 1) { // -Plegs=1: only the Ascend
                         BotwClimb.LOGGER.info("AutoShots finished");
                         mc.stop();
                         stage = 6;
@@ -351,6 +352,7 @@ public final class AutoShots {
         }
         if (EVERY) level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "tick rate 5");
         level.setDayTime(6000);
+        if (Boolean.getBoolean("botwclimb.rain")) level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "weather rain");
         if (Boolean.getBoolean("botwclimb.night")) // -Pnight: midnight, to hold the ride's glow against footage shot in dark rooms (a command: setDayTime is gone in 26.x)
             level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "time set midnight");
         BlockPos spot = null;

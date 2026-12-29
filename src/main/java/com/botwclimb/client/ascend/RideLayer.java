@@ -42,7 +42,10 @@ public final class RideLayer extends RenderLayer<AbstractClientPlayer, PlayerMod
     @Override
     public void render(PoseStack ps, MultiBufferSource buffer, int light, AbstractClientPlayer p, float limbSwing,
                        float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-        draw(ps, (type, write) -> write.accept(ps.last(), buffer.getBuffer(type)), light, p, partialTick, com.botwclimb.client.ascend.TotkRide.drawingHud());
+        boolean hud = com.botwclimb.client.ascend.TotkRide.drawingHud();
+        PoseStack at = com.botwclimb.client.ClientCompat.poseStackOf(ps.last());
+        if (!hud && RideClient.get(p.getId()) != null && TotkRibbons.later(p.getId(), () -> draw(at, (type, write) -> TotkRibbons.now(type, vc -> write.accept(at.last(), vc)), light, p, partialTick, false))) return;
+        draw(ps, (type, write) -> write.accept(ps.last(), buffer.getBuffer(type)), light, p, partialTick, hud);
     }
 //?}
 
