@@ -298,7 +298,7 @@ public class AltarScreen extends Screen {
     }
 
     private List<net.minecraft.util.FormattedCharSequence> ascendText(boolean known) {
-        Component text = known ? Component.translatable("gui.botwclimb.altar.ascend.use", com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage())
+        Component text = known ? com.botwclimb.client.ClimbKeys.ascendUse()
                 : Component.translatable("gui.botwclimb.altar.ascend.about");
         return font.split(text, W - 28);
     }

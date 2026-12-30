@@ -117,11 +117,14 @@ The server never takes a client claim at face value; every client-to-server payl
 
 ## 7. Open items
 
-* **Ultrahand** (`ultrahand/`, 1.21.1 only so far; `build.gradle` leaves the package out of the other versions). Key X takes the hand out, right click grabs and
-  glues, left click lets go, wheel moves nearer or farther, R + wheel turns (with Shift tips). A lifted block is a tagged vanilla falling block that the server
-  moves, so it is saved with the world and keeps what is in it. What can be lifted: `versions/1.21.1/resources/data/botwclimb/tags/block/ultrahand.json`.
-  Sounds: `tools/ultra_sounds.py`. Test scene: auto client with `-Dbotwclimb.ultra=true` (`-Dbotwclimb.turn=true` also turns the block). Still open: glued
-  blocks do not move together, mobs cannot be lifted, there is no ability wheel, everyone has it from the start, the other versions.
+* **Ultrahand** (`ultrahand/`, 1.21.1 only so far; `build.gradle` leaves the package out of the other versions). Key X opens the choice of abilities
+  (`AbilityWheel`: one side per ability, Ascend and Ultrahand so far; a new one is one more `Ability`); on 1.21.1 there is no Ascend key of its own any more. Right
+  click grabs and glues, left click lets go, wheel moves nearer or farther, R + wheel turns (with Shift tips). It lifts any block that can be broken (beds and doors
+  whole), animals, boats, carts and items; not players, bedrock, or blocks with a memory from the machine mods in `MACHINES`. A lifted block is a tagged vanilla
+  falling block that the server moves, so it is saved with the world and keeps what is in it; an animal is simply kept in place each tick (`spot`). What glows orange:
+  `versions/1.21.1/resources/data/botwclimb/tags/block/ultrahand.json`. Sounds: `tools/ultra_sounds.py`; icons: `tools/wheel_icons.py`. Test scenes: auto client with
+  `-Dbotwclimb.ultra=true`, and `-Dbotwclimb.turn=true`, `.wheel=true` or `.mobs=true`. Still open: glued blocks do not move together, animals cannot be glued,
+  everyone has it from the start, the other versions.
 
 1. **Climb checks (done in 1.2, only unit-tested).** `ServerClimb` caps wall speed (0.7 blocks/tick for 4 ticks in a row), ends a jump that
    stays outside its reach for 8 ticks, and starts a jump or ledge only from a wall held within the last 10 ticks, so a slow connection

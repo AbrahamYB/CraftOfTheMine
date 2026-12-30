@@ -6,6 +6,22 @@ import com.botwclimb.common.climb.ClimbState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.VehicleEntity;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.piston.PistonHeadBlock;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.Tags;
+import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -42,6 +58,7 @@ import org.joml.Vector3f;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -55,8 +72,8 @@ import java.util.UUID;
 public final class Ultrahand {
     private Ultrahand() {}
 
-    /** What Ultrahand can lift. */
-    public static final TagKey<Block> MOVABLE = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "ultrahand"));
+    /** The things that are made to be moved: they glow while the hand is out, and glue reaches for them from further away. Everything else can be lifted too. */
+    public static final TagKey<Block> GLOWS = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "ultrahand"));
 
     /** The phases: nothing, looking for something, holding it, pulling it into place, stuck (sent once, for the effect; the player is out of it by then). */
     public static final int OFF = 0, AIM = 1, HOLD = 2, PULL = 3, STUCK = 4;
@@ -67,13 +84,19 @@ public final class Ultrahand {
     /** Ticks the pull into place takes. */
     public static final int PULL_TICKS = 9;
     /** How close (middle to middle) the held block has to be to a free place beside a movable block for the glue to reach. */
-    private static final double GLUE = 1.9;
+    private static final double GLUE = 1.9, GLUE_GROUND = 1.25;
+    /** Mods whose blocks with a memory, and whose entities, are parts of a machine: taking one out from under it can bring the game down. */
+    private static final Set<String> MACHINES = Set.of("create", "sable", "simulated", "aeronautics", "offroad");
     private static final String TAG = "botwclimb_ultrahand";
 
     private static final class Act {
         int phase = AIM, age, turn, tip;
         float dist = 4f, yaw;
+        /** What is held: one of our falling blocks, or an entity as it is. */
+        Entity held;
         FallingBlockEntity block;
+        /** Where a held entity is kept, whatever it tries. */
+        Vec3 spot;
         BlockPos glue;
         Direction side;
         Vec3 from;
@@ -82,10 +105,38 @@ public final class Ultrahand {
 
     private static final Map<UUID, Act> ACTS = new HashMap<>();
 
-    /** Whether a block is one Ultrahand can lift, as it stands. */
+    /** Whether a block is one Ultrahand can lift: anything that can be broken and is not a liquid, a tuft of grass or a part of something at work. */
     public static boolean movable(BlockState s, BlockGetter level, BlockPos pos) {
-        return s.is(MOVABLE) && s.getDestroySpeed(level, pos) >= 0f && !(s.hasProperty(BlockStateProperties.EXTENDED) && s.getValue(BlockStateProperties.EXTENDED))
-                && !s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && !s.hasProperty(BlockStateProperties.BED_PART);
+        if (s.isAir() || s.canBeReplaced() || s.getBlock() instanceof LiquidBlock || s.getBlock() instanceof PistonHeadBlock || s.getDestroySpeed(level, pos) < 0f) return false;
+        if (s.hasProperty(BlockStateProperties.EXTENDED) && s.getValue(BlockStateProperties.EXTENDED)) return false;
+        return !s.is(Tags.Blocks.RELOCATION_NOT_SUPPORTED) && !(s.hasBlockEntity() && MACHINES.contains(BuiltInRegistries.BLOCK.getKey(s.getBlock()).getNamespace()));
+    }
+
+    /** Whether an entity is one Ultrahand can lift: any animal, monster, boat, cart or item, but no player, and nothing hung on a wall or in many parts. */
+    public static boolean movable(Entity e) {
+        if (!(e instanceof LivingEntity || e instanceof VehicleEntity || e instanceof ItemEntity) || e instanceof Player || !e.isAlive() || e.isMultipartEntity()) return false;
+        for (Entity on : e.getIndirectPassengers()) if (on instanceof Player) return false;
+        return !MACHINES.contains(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getNamespace());
+    }
+
+    /** Where the other half of a door, a bed or a tall plant is, from the half that is lifted (the lower one, or the foot); null for anything else. */
+    public static BlockPos half(BlockState s) {
+        if (s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) return s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER ? new BlockPos(0, 1, 0) : new BlockPos(0, -1, 0);
+        if (s.hasProperty(BlockStateProperties.BED_PART) && s.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            Direction d = s.getValue(BlockStateProperties.HORIZONTAL_FACING);
+            return BlockPos.ZERO.relative(s.getValue(BlockStateProperties.BED_PART) == BedPart.FOOT ? d : d.getOpposite());
+        }
+        return null;
+    }
+
+    /** The state of that other half. */
+    public static BlockState otherHalf(BlockState s) {
+        return s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) ? s.cycle(BlockStateProperties.DOUBLE_BLOCK_HALF) : s.cycle(BlockStateProperties.BED_PART);
+    }
+
+    private static boolean second(BlockState s) {
+        return s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) ? s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER
+                : s.hasProperty(BlockStateProperties.BED_PART) && s.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD;
     }
 
     public static int phase(ServerPlayer p) {
@@ -107,6 +158,9 @@ public final class Ultrahand {
             }
             case UltraNet.GRAB -> {
                 if (a != null && a.phase == AIM) grab(p, a, q.pos());
+            }
+            case UltraNet.CATCH -> {
+                if (a != null && a.phase == AIM) grab(p, a, p.serverLevel().getEntity(q.entity()));
             }
             case UltraNet.STEER -> {
                 if (a == null || !Float.isFinite(q.dist())) return;
@@ -138,22 +192,67 @@ public final class Ultrahand {
         if (mid.distanceTo(p.getEyePosition()) > REACH + 1.5 || !level.isLoaded(pos)) return;
         BlockState s = level.getBlockState(pos);
         if (!movable(s, level, pos) || !level.mayInteract(p, pos) || !sees(p, pos)) return;
-        if (CommonHooks.fireBlockBreak(level, p.gameMode.getGameModeForPlayer(), p, pos, s).isCanceled()) return; // claims and protected areas say no here
+        BlockPos other = half(s);
+        if (other != null) {
+            BlockState o = level.getBlockState(pos.offset(other));
+            if (!o.is(s.getBlock())) return; // half a door
+            if (second(s)) {
+                pos = pos.offset(other);
+                s = o;
+            }
+            other = pos.offset(half(s));
+        }
+        if (!mayTake(level, p, pos, s)) return;
+        CompoundTag data = null;
         var be = level.getBlockEntity(pos);
-        var data = be == null ? null : be.saveWithoutMetadata(level.registryAccess());
+        try {
+            if (be != null) data = be.saveWithoutMetadata(level.registryAccess());
+        } catch (RuntimeException ex) { // a block that cannot be written down cannot be carried
+            BotwClimb.LOGGER.warn("Ultrahand leaves {} at {} where it is: {}", s, pos, ex.toString());
+            return;
+        }
         level.removeBlockEntity(pos); // first, so a chest does not spill what is in it
+        if (other != null) level.setBlock(other, level.getFluidState(other).createLegacyBlock(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS);
         if (s.hasProperty(BlockStateProperties.CHEST_TYPE)) s = s.setValue(BlockStateProperties.CHEST_TYPE, ChestType.SINGLE);
         FallingBlockEntity e = FallingBlockEntity.fall(level, pos, s);
         e.blockData = data;
         e.setNoGravity(true);
         e.addTag(TAG);
+        a.held = e;
         a.block = e;
+        begin(p, a, s, pos);
+    }
+
+    /** Whether the world lets the player take a block: claims and protected areas say no here. Asked as if they sneaked, so a storage mod does not refuse for the items a break would spill: none are. */
+    private static boolean mayTake(ServerLevel level, ServerPlayer p, BlockPos pos, BlockState s) {
+        if (p.blockActionRestricted(level, pos, p.gameMode.getGameModeForPlayer())) return false;
+        boolean sneaks = p.isShiftKeyDown();
+        p.setShiftKeyDown(true);
+        try {
+            return !NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level, pos, s, p)).isCanceled();
+        } finally {
+            p.setShiftKeyDown(sneaks);
+        }
+    }
+
+    private static void grab(ServerPlayer p, Act a, Entity e) {
+        if (e == null || !movable(e) || middle(e).distanceTo(p.getEyePosition()) > REACH + 1.5 + e.getBbWidth() || !p.serverLevel().mayInteract(p, e.blockPosition())) return;
+        for (Act other : ACTS.values()) if (other.held == e) return; // someone else has it
+        if (!p.hasLineOfSight(e)) return;
+        if (CommonHooks.onInteractEntity(p, e, InteractionHand.MAIN_HAND) != null) return; // a claim says no
+        e.stopRiding();
+        a.held = e;
+        a.spot = e.position();
+        begin(p, a, null, e.blockPosition());
+    }
+
+    private static void begin(ServerPlayer p, Act a, BlockState s, BlockPos pos) {
         a.phase = HOLD;
         a.age = 0;
         a.turn = a.tip = 0;
         a.yaw = p.getYRot();
-        a.dist = Mth.clamp((float) mid.distanceTo(p.getEyePosition()), NEAR, FAR);
-        tell(p, HOLD, e.getId(), s, pos, Direction.UP);
+        a.dist = Mth.clamp((float) middle(a.held).distanceTo(p.getEyePosition()), NEAR, FAR);
+        tell(p, HOLD, a.held.getId(), s, pos, Direction.UP);
     }
 
     /** Whether some part of a block can be seen from the player's eyes, or from a little above them, where the camera is. */
@@ -168,7 +267,7 @@ public final class Ultrahand {
     }
 
     private static Vec3 middle(Entity e) {
-        return e.position().add(0, 0.49, 0);
+        return e.position().add(0, e instanceof FallingBlockEntity ? 0.49 : e.getBbHeight() / 2, 0);
     }
 
     /** How the held block is turned: it follows the player round, and has the turns they gave it. */
@@ -181,17 +280,22 @@ public final class Ultrahand {
         if (!(event.getEntity() instanceof ServerPlayer p)) return;
         Act a = ACTS.get(p.getUUID());
         if (a == null) return;
-        if (!free(p) || a.block != null && (a.block.isRemoved() || a.block.level() != p.level() || middle(a.block).distanceTo(p.getEyePosition()) > FAR + 10)) {
+        if (!free(p) || a.held != null && (!a.held.isAlive() || a.held.level() != p.level() || a.block == null && !movable(a.held) || middle(a.held).distanceTo(p.getEyePosition()) > FAR + 10)) {
             stop(p);
             return;
         }
         a.age++;
         if (a.phase == HOLD) {
-            Vec3 want = p.getEyePosition().add(p.getLookAngle().scale(a.dist)).add(0, RISE, 0), step = want.subtract(middle(a.block)).scale(0.22 * Math.min(1f, a.age / 8f));
+            if (a.spot != null) a.held.setPos(a.spot);
+            Vec3 want = p.getEyePosition().add(p.getLookAngle().scale(a.dist + a.held.getBbWidth() / 2 - 0.49)).add(0, RISE, 0), step = want.subtract(middle(a.held)).scale(0.22 * Math.min(1f, a.age / 8f));
             if (step.length() > 0.8) step = step.normalize().scale(0.8);
-            a.block.move(MoverType.SELF, step); // stops at walls and floors
-            findGlue(p, a);
-            Net.toWatchers(p, new UltraNet.Held(p.getId(), middle(a.block), turned(p, a), a.side == null ? BlockPos.ZERO : a.glue, a.side), true);
+            a.held.move(MoverType.SELF, step); // stops at walls and floors
+            if (a.block != null) findGlue(p, a);
+            else {
+                a.spot = a.held.position();
+                calm(a.held);
+            }
+            Net.toWatchers(p, new UltraNet.Held(p.getId(), middle(a.held), turned(p, a), a.side == null ? BlockPos.ZERO : a.glue, a.side), true);
         } else if (a.phase == PULL) {
             float k = Math.min(1f, a.age / (float) PULL_TICKS);
             k = k * k * (3f - 2f * k);
@@ -202,18 +306,41 @@ public final class Ultrahand {
         }
     }
 
-    /** The free place beside a movable block that is nearest to the held block, if one is close enough. */
+    /** Something alive goes on living while it is held, but it does not get anywhere, and it is not hurt by having been high up. */
+    private static void calm(Entity e) {
+        e.setDeltaMovement(Vec3.ZERO);
+        e.fallDistance = 0f;
+        if (e instanceof Mob m) m.getNavigation().stop();
+    }
+
+    @SubscribeEvent
+    public static void afterTick(EntityTickEvent.Post event) {
+        if (ACTS.isEmpty() || event.getEntity().level().isClientSide()) return;
+        for (Act a : ACTS.values()) if (a.spot != null && a.held == event.getEntity()) {
+            a.held.setPos(a.spot);
+            calm(a.held);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTeleport(EntityTeleportEvent.EnderEntity event) {
+        for (Act a : ACTS.values()) if (a.held == event.getEntity()) event.setCanceled(true);
+    }
+
+    /** The free place beside another block that is nearest to the held block, if one is close enough. */
     private static void findGlue(ServerPlayer p, Act a) {
         Vec3 c = middle(a.block);
         BlockPos at = BlockPos.containing(c);
-        double best = GLUE * GLUE;
+        double best = Double.MAX_VALUE;
         a.side = null;
         for (BlockPos base : BlockPos.betweenClosed(at.offset(-3, -3, -3), at.offset(3, 3, 3))) {
-            if (!movable(p.level().getBlockState(base), p.level(), base)) continue;
+            BlockState b = p.level().getBlockState(base);
+            if (b.isAir() || b.canBeReplaced() || b.getShape(p.level(), base).isEmpty()) continue;
+            double reach = b.is(GLOWS) ? GLUE : GLUE_GROUND;
             for (Direction d : Direction.values()) {
                 BlockPos cell = base.relative(d);
                 double away = Vec3.atCenterOf(cell).distanceToSqr(c);
-                if (away >= best || !fits(p.serverLevel(), cell, a.block.getBlockState(), a.block)) continue;
+                if (away >= best || away >= reach * reach || !fits(p.serverLevel(), cell, a.block.getBlockState(), a.block)) continue;
                 best = away;
                 a.glue = cell.immutable();
                 a.side = d;
@@ -223,7 +350,12 @@ public final class Ultrahand {
 
     /** Whether a block could be there: room in the world, and nobody in the way (the lifted block itself, {@code e}, is not). */
     private static boolean fits(ServerLevel level, BlockPos cell, BlockState s, FallingBlockEntity e) {
-        return level.isInWorldBounds(cell) && level.getBlockState(cell).canBeReplaced() && s.canSurvive(level, cell)
+        BlockPos other = half(s);
+        return s.canSurvive(level, cell) && room(level, cell, s, e) && (other == null || room(level, cell.offset(other), otherHalf(s), e));
+    }
+
+    private static boolean room(ServerLevel level, BlockPos cell, BlockState s, FallingBlockEntity e) {
+        return level.isInWorldBounds(cell) && level.getBlockState(cell).canBeReplaced()
                 && level.isUnobstructed(e, s.getCollisionShape(level, cell, CollisionContext.empty()).move(cell.getX(), cell.getY(), cell.getZ()));
     }
 
@@ -278,15 +410,24 @@ public final class Ultrahand {
     private static boolean place(ServerLevel level, BlockPos pos, BlockState s, FallingBlockEntity e, ServerPlayer by, Direction side) {
         BlockSnapshot before = BlockSnapshot.create(level.dimension(), level, pos);
         if (s.hasProperty(BlockStateProperties.WATERLOGGED)) s = s.setValue(BlockStateProperties.WATERLOGGED, level.getFluidState(pos).getType() == Fluids.WATER);
-        s = Block.updateFromNeighbourShapes(s, level, pos);
-        if (s.isAir() || !level.setBlock(pos, s, 3)) return false;
+        BlockPos other = half(s);
+        if (other == null) s = Block.updateFromNeighbourShapes(s, level, pos);
+        if (s.isAir() || !level.setBlock(pos, s, other == null ? 3 : Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE)) return false;
         if (by != null && EventHooks.onBlockPlace(by, before, side)) { // a protected area
             before.restore(3);
             return false;
         }
+        if (other != null) {
+            level.setBlock(pos.offset(other), otherHalf(s), 3);
+            level.blockUpdated(pos, s.getBlock());
+        }
         var be = e.blockData == null ? null : level.getBlockEntity(pos);
         if (be != null) {
-            be.loadWithComponents(e.blockData, level.registryAccess());
+            try {
+                be.loadWithComponents(e.blockData, level.registryAccess());
+            } catch (RuntimeException ex) {
+                BotwClimb.LOGGER.error("Ultrahand could not give {} at {} back what it held: {}", s, pos, e.blockData, ex);
+            }
             be.setChanged();
             level.sendBlockUpdated(pos, s, s, 3);
         }
@@ -301,6 +442,10 @@ public final class Ultrahand {
         if (a.block != null && !a.block.isRemoved()) {
             a.block.setDeltaMovement(Vec3.ZERO);
             a.block.setNoGravity(false);
+        }
+        if (a.spot != null && a.held.isAlive()) {
+            calm(a.held);
+            a.held.hurtMarked = true; // its own client lets it fall from here
         }
         tell(p, OFF, a.block == null ? 0 : a.block.getId(), a.block == null ? null : a.block.getBlockState(), BlockPos.ZERO, Direction.UP);
     }

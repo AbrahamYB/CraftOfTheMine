@@ -38,7 +38,7 @@ public class UltraTests {
     }
 
     private static void ask(ServerPlayer p, int what, BlockPos pos, float dist) {
-        Ultrahand.ask(p, new UltraNet.Ask(what, pos, dist, 0, 0));
+        Ultrahand.ask(p, new UltraNet.Ask(what, pos, 0, dist, 0, 0));
     }
 
     private static int diamonds(GameTestHelper h) {
@@ -100,12 +100,12 @@ public class UltraTests {
         });
     }
 
-    /** What may not be taken: stone, an extended piston, something out of reach or behind a wall, anything in adventure mode, and anything without the hand out. */
+    /** What may not be taken: bedrock, an extended piston, something out of reach or behind a wall, anything in adventure mode, and anything without the hand out. */
     @GameTest(batch = "ultrahand", template = "empty")
     public static void ultrahandRefuses(GameTestHelper h) {
         ServerPlayer p = player(h, GameType.SURVIVAL);
         BlockPos stone = new BlockPos(3, 1, 4), piston = new BlockPos(5, 1, 4), walled = new BlockPos(4, 1, 7), slime = new BlockPos(6, 1, 4);
-        h.setBlock(stone, Blocks.STONE);
+        h.setBlock(stone, Blocks.BEDROCK);
         h.setBlock(piston, Blocks.PISTON.defaultBlockState().setValue(BlockStateProperties.EXTENDED, true));
         h.setBlock(walled, Blocks.SLIME_BLOCK);
         for (Direction d : Direction.values()) h.setBlock(walled.relative(d), Blocks.STONE);
@@ -126,6 +126,71 @@ public class UltraTests {
         ask(p, UltraNet.GRAB, h.absolutePos(slime), 4);
         h.assertBlockPresent(Blocks.SLIME_BLOCK, slime);
         done(h, p);
+    }
+
+    /** Plain stone, a bed and a door are carried onto the floor beside them and are whole there, with nothing dropped and nothing left behind. */
+    @GameTest(batch = "ultrahand", template = "empty", timeoutTicks = 260)
+    public static void ultrahandMovesAnything(GameTestHelper h) {
+        ServerPlayer p = player(h, GameType.CREATIVE);
+        p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD)); // a sword breaks nothing in creative: it may not matter here
+        var bed = Blocks.RED_BED.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH);
+        var door = Blocks.OAK_DOOR.defaultBlockState();
+        net.minecraft.world.level.block.state.BlockState[] all = {Blocks.STONE.defaultBlockState(), bed, door};
+        BlockPos at = new BlockPos(4, 1, 5);
+        for (int i = 0; i < all.length; i++) {
+            var s = all[i];
+            int from = 1 + i * 80;
+            run(h, p, from + 1, from + 75);
+            h.runAtTickTime(from, () -> {
+                h.getLevel().setBlock(h.absolutePos(at), s, 2 | 16);
+                if (Ultrahand.half(s) != null) h.getLevel().setBlock(h.absolutePos(at.offset(Ultrahand.half(s))), Ultrahand.otherHalf(s), 2 | 16);
+                ask(p, UltraNet.START, BlockPos.ZERO, 4);
+                ask(p, UltraNet.GRAB, h.absolutePos(Ultrahand.half(s) == null ? at : at.offset(Ultrahand.half(s))), 4); // by the other half
+                if (Ultrahand.phase(p) != Ultrahand.HOLD) h.fail("not grabbed: " + s);
+                h.assertBlockPresent(Blocks.AIR, at);
+                if (Ultrahand.half(s) != null) h.assertBlockPresent(Blocks.AIR, at.offset(Ultrahand.half(s)));
+            });
+            h.runAtTickTime(from + 20, () -> Ultrahand.stop(p));
+            h.runAtTickTime(from + 74, () -> {
+                int n = 0;
+                for (int x = 0; x < 9; x++) for (int y = 1; y < 6; y++) for (int z = 0; z < 9; z++) {
+                    BlockPos c = new BlockPos(x, y, z);
+                    if (!h.getBlockState(c).is(s.getBlock())) continue;
+                    n++;
+                    h.getLevel().setBlock(h.absolutePos(c), Blocks.AIR.defaultBlockState(), 2 | 16);
+                }
+                h.assertEntityNotPresent(EntityType.FALLING_BLOCK);
+                if (n != (Ultrahand.half(s) == null ? 1 : 2)) h.fail(n + " blocks of " + s);
+                h.killAllEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class);
+            });
+        }
+        h.runAtTickTime(250, () -> done(h, p));
+    }
+
+    /** A cow is carried up, stays where it is held whatever it does, and is alive and well when it is let go again; a player cannot be taken. */
+    @GameTest(batch = "ultrahand", template = "empty", timeoutTicks = 160)
+    public static void ultrahandCarriesACow(GameTestHelper h) {
+        ServerPlayer p = player(h, GameType.SURVIVAL);
+        var cow = h.spawn(EntityType.COW, new BlockPos(4, 1, 5));
+        float health = cow.getHealth();
+        ask(p, UltraNet.START, BlockPos.ZERO, 4);
+        Ultrahand.ask(p, new UltraNet.Ask(UltraNet.CATCH, BlockPos.ZERO, p.getId(), 4, 0, 0));
+        if (Ultrahand.phase(p) != Ultrahand.AIM) h.fail("a player was taken");
+        Ultrahand.ask(p, new UltraNet.Ask(UltraNet.CATCH, BlockPos.ZERO, cow.getId(), 4, 0, 0));
+        if (Ultrahand.phase(p) != Ultrahand.HOLD) h.fail("the cow was not taken");
+        run(h, p, 1, 80);
+        h.runAtTickTime(2, () -> p.setXRot(-20f));
+        h.runAtTickTime(60, () -> {
+            double up = cow.getY() - h.absolutePos(new BlockPos(0, 1, 0)).getY();
+            if (up < 1.2) h.fail("the cow is only " + up + " up");
+        });
+        h.runAtTickTime(80, () -> ask(p, UltraNet.STOP, BlockPos.ZERO, 4));
+        h.runAtTickTime(130, () -> {
+            if (!cow.isAlive() || !cow.onGround()) h.fail("the cow is not standing");
+            if (cow.getHealth() < health - 2) h.fail("the cow was hurt: " + cow.getHealth());
+            cow.discard();
+            done(h, p);
+        });
     }
 
     /** Turned a quarter, a piston that faced north faces another way; the 24 ways are all kept as they are. */

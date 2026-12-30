@@ -15,10 +15,13 @@ public final class AscendClient {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
+        while (ClimbKeys.ASCEND.consumeClick()) use();
+    }
+
+    /** Asks for an Ascend (or a Descend), as the key does. */
+    public static void use() {
         Minecraft mc = Minecraft.getInstance();
-        while (ClimbKeys.ASCEND.consumeClick()) {
-            if (mc.player != null && mc.screen == null && com.botwclimb.client.ascend.RideClient.get(mc.player.getId()) == null)
-                ClientCompat.sendToServer(ClientCompat.shiftDown() ? new com.botwclimb.network.AscendDownPayload() : new AscendPayload());
-        }
+        if (mc.player != null && mc.screen == null && com.botwclimb.client.ascend.RideClient.get(mc.player.getId()) == null)
+            ClientCompat.sendToServer(ClientCompat.shiftDown() ? new com.botwclimb.network.AscendDownPayload() : new AscendPayload());
     }
 }

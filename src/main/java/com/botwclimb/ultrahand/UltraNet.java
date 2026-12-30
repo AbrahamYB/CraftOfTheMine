@@ -20,18 +20,19 @@ public final class UltraNet {
     private UltraNet() {}
 
     /** Client to server: what the player asks for. The server checks all of it again. */
-    public static final int START = 0, STOP = 1, GRAB = 2, STEER = 3, ATTACH = 4;
+    public static final int START = 0, STOP = 1, GRAB = 2, STEER = 3, ATTACH = 4, CATCH = 5;
 
-    /** {@code pos}: the block to grab. {@code dist}: how far out to hold it. {@code turn}, {@code tip}: quarter-of-a-half turns (45 degrees) round the upright and the sideways axis. */
-    public record Ask(int what, BlockPos pos, float dist, int turn, int tip) implements CustomPacketPayload {
+    /** {@code pos}: the block to grab. {@code entity}: the animal (or boat, or whatever it is) to catch. {@code dist}: how far out to hold it. {@code turn}, {@code tip}: quarter-of-a-half turns (45 degrees) round the upright and the sideways axis. */
+    public record Ask(int what, BlockPos pos, int entity, float dist, int turn, int tip) implements CustomPacketPayload {
         public static final Type<Ask> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "ultra_ask"));
         public static final StreamCodec<FriendlyByteBuf, Ask> CODEC = StreamCodec.of((b, p) -> {
             b.writeByte(p.what);
             b.writeBlockPos(p.pos);
+            b.writeVarInt(p.entity);
             b.writeFloat(p.dist);
             b.writeByte(p.turn);
             b.writeByte(p.tip);
-        }, b -> new Ask(b.readByte(), b.readBlockPos(), b.readFloat(), b.readByte(), b.readByte()));
+        }, b -> new Ask(b.readByte(), b.readBlockPos(), b.readVarInt(), b.readFloat(), b.readByte(), b.readByte()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -39,7 +40,7 @@ public final class UltraNet {
         }
     }
 
-    /** Server to client: a player's Ultrahand went into another phase (see {@link Ultrahand}). {@code entity}: the block in the air. {@code pos}, {@code side}: where it is glued, and which way it lies from what it is glued to. */
+    /** Server to client: a player's Ultrahand went into another phase (see {@link Ultrahand}). {@code entity}: what is in the air; with {@code state} 0 it is not a block. {@code pos}, {@code side}: where it is glued, and which way it lies from what it is glued to. */
     public record Phase(int player, int phase, int entity, int state, BlockPos pos, Direction side) implements CustomPacketPayload {
         public static final Type<Phase> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "ultra_phase"));
         public static final StreamCodec<FriendlyByteBuf, Phase> CODEC = StreamCodec.of((b, p) -> {

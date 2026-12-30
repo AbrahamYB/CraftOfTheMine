@@ -47,7 +47,7 @@ import java.util.Set;
 public final class UltraWorld {
     private UltraWorld() {}
 
-    private static final int ORANGE = 0xFF9664, GREEN = 0x3CDC96, MINT = 0x69E6B4, CORE = 0xEBFFF5, EDGE = 0x78FF3C, GLUE = 0xCDF5AF, SPARK = 0xFCFC96, SEAM = 0x2DF596;
+    static final int ORANGE = 0xFF9664, GREEN = 0x3CDC96, MINT = 0x69E6B4, CORE = 0xEBFFF5, EDGE = 0x78FF3C, GLUE = 0xCDF5AF, SPARK = 0xFCFC96, SEAM = 0x2DF596;
 
     // ------------------------------------------------------------------------------------------------ what is movable nearby
 
@@ -65,7 +65,7 @@ public final class UltraWorld {
         for (int y = -UP; y <= UP; y++) for (int x = -AROUND; x <= AROUND; x++) for (int z = -AROUND; z <= AROUND; z++) {
             at.set(me.getX() + x, me.getY() + y, me.getZ() + z);
             BlockState s = mc.level.getBlockState(at);
-            if (!s.isAir() && Ultrahand.movable(s, mc.level, at)) found.add(at.immutable());
+            if (s.is(Ultrahand.GLOWS) && Ultrahand.movable(s, mc.level, at)) found.add(at.immutable());
         }
         if (found.size() > MOST) {
             found.sort(java.util.Comparator.comparingDouble(p -> p.distSqr(me)));
@@ -101,6 +101,8 @@ public final class UltraWorld {
         if (mine != null && mine.phase != Ultrahand.PULL) tints(mc, mine);
         for (var e : UltraClient.ACTS.entrySet()) act(mc, e.getValue(), UltraPose.LIMBS.get(e.getKey()), pt);
         for (var s : UltraClient.STUCK) stuck(mc, s);
+        UltraMobs.collect(mc, mine, cam, pt);
+        UltraMobs.prepare();
 
         var view = RenderSystem.getModelViewStack();
         view.pushMatrix();
@@ -118,6 +120,8 @@ public final class UltraWorld {
         RenderSystem.polygonOffset(-1f, -4f);
         RenderSystem.defaultBlendFunc();
         flush(blend);
+        UltraMobs.draw();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
         RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
         flush(light);
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
@@ -205,11 +209,16 @@ public final class UltraWorld {
         ps.mulPose(turn);
         ps.translate(-0.5, -0.5, -0.5);
         mc.getBlockRenderer().renderSingleBlock(s, ps, buffers, LevelRenderer.getLightColor(mc.level, BlockPos.containing(at.add(0, 0.3, 0))), OverlayTexture.NO_OVERLAY);
+        BlockPos half = Ultrahand.half(s);
+        if (half != null && s.getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL) { // a door, a tall plant; a bed is drawn whole
+            ps.translate(half.getX(), half.getY(), half.getZ());
+            mc.getBlockRenderer().renderSingleBlock(Ultrahand.otherHalf(s), ps, buffers, LevelRenderer.getLightColor(mc.level, BlockPos.containing(at.add(0, 1, 0))), OverlayTexture.NO_OVERLAY);
+        }
         ps.popPose();
     }
 
     /** The held block's turn as drawn: hanging a little askew and swaying, square again as it is pulled into place. */
-    private static Quaternionf swayed(UltraClient.Act a, float pt) {
+    static Quaternionf swayed(UltraClient.Act a, float pt) {
         float w = a.phase == Ultrahand.HOLD ? smooth(a.age() / 12f) : 1f - smooth(a.age() / Ultrahand.PULL_TICKS), t = UltraClient.now();
         Quaternionf q = new Quaternionf().rotateZ(0f);
         var p = Minecraft.getInstance().player;
@@ -220,19 +229,22 @@ public final class UltraWorld {
 
     private static void tints(Minecraft mc, UltraClient.Act a) {
         float in = smooth((UltraClient.now() - a.started) / 3f) * 0.42f;
-        for (BlockPos p : movable) {
-            BlockState s = mc.level.getBlockState(p);
-            if (!Ultrahand.movable(s, mc.level, p)) continue;
-            boolean on = p.equals(a.target);
-            var shape = s.getShape(mc.level, p);
-            if (shape.isEmpty()) continue;
-            AABB box = shape.bounds();
-            for (Direction d : Direction.values()) {
-                BlockPos n = p.relative(d);
-                if (net.minecraft.world.level.block.Block.isShapeFullBlock(shape) && mc.level.getBlockState(n).isSolidRender(mc.level, n)) continue;
-                float shade = d == Direction.DOWN ? 0.7f : d == Direction.UP ? 1f : d.getAxis() == Direction.Axis.Z ? 0.92f : 0.82f;
-                face(blend, new Matrix4f().translation((float) (p.getX() - cam.x), (float) (p.getY() - cam.y), (float) (p.getZ() - cam.z)), box.inflate(0.002), d, mix(0, on ? GREEN : ORANGE, shade), on ? in * 1.35f : in);
-            }
+        for (BlockPos p : movable) if (!p.equals(a.target) && Ultrahand.movable(mc.level.getBlockState(p), mc.level, p)) tint(mc, p, ORANGE, in);
+        if (a.target == null) return;
+        tint(mc, a.target, GREEN, in * 1.35f);
+        BlockPos half = Ultrahand.half(mc.level.getBlockState(a.target));
+        if (half != null) tint(mc, a.target.offset(half), GREEN, in * 1.35f);
+    }
+
+    private static void tint(Minecraft mc, BlockPos p, int rgb, float alpha) {
+        var shape = mc.level.getBlockState(p).getShape(mc.level, p);
+        if (shape.isEmpty()) return;
+        AABB box = shape.bounds();
+        for (Direction d : Direction.values()) {
+            BlockPos n = p.relative(d);
+            if (net.minecraft.world.level.block.Block.isShapeFullBlock(shape) && mc.level.getBlockState(n).isSolidRender(mc.level, n)) continue;
+            float shade = d == Direction.DOWN ? 0.7f : d == Direction.UP ? 1f : d.getAxis() == Direction.Axis.Z ? 0.92f : 0.82f;
+            face(blend, new Matrix4f().translation((float) (p.getX() - cam.x), (float) (p.getY() - cam.y), (float) (p.getZ() - cam.z)), box.inflate(0.002), d, mix(0, rgb, shade), alpha);
         }
     }
 
@@ -275,11 +287,16 @@ public final class UltraWorld {
         if (a.at == null) return;
         if (a.phase == Ultrahand.HOLD) {
             Vec3 at = a.at(pt);
-            AABB box = a.block.getShape(mc.level, BlockPos.containing(at)).isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : a.block.getShape(mc.level, BlockPos.containing(at)).bounds();
-            Matrix4f m = new Matrix4f().translation(rel(at)).rotate(swayed(a, pt)).translate(-0.5f, -0.5f, -0.5f);
-            for (Direction d : Direction.values()) {
-                Vector3f n = m.transformDirection(d.step());
-                face(blend, m, box.inflate(0.004), d, mix(0, GREEN, 0.86f + 0.14f * n.y), 0.55f);
+            BlockPos in = BlockPos.containing(at), half = a.block == null ? null : Ultrahand.half(a.block);
+            for (int part = 0; a.block != null && part < (half == null ? 1 : 2); part++) {
+                var shape = (part == 0 ? a.block : Ultrahand.otherHalf(a.block)).getShape(mc.level, in);
+                AABB box = shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds();
+                Matrix4f m = new Matrix4f().translation(rel(at)).rotate(swayed(a, pt)).translate(-0.5f, -0.5f, -0.5f);
+                if (part == 1) m.translate(half.getX(), half.getY(), half.getZ());
+                for (Direction d : Direction.values()) {
+                    Vector3f n = m.transformDirection(d.step());
+                    face(blend, m, box.inflate(0.004), d, mix(0, GREEN, 0.86f + 0.14f * n.y), 0.55f);
+                }
             }
             burst(rel(at), age);
         }

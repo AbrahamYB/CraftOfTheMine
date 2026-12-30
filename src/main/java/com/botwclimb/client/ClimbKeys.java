@@ -36,6 +36,25 @@ public final class ClimbKeys {
         //? if >=1.21.9
         /*event.registerCategory(CATEGORY);*/
         event.register(CLIMB);
-        event.register(ASCEND);
+        //? if >=1.21.2
+        /*event.register(ASCEND);*/ // before that it is one of the abilities the one key opens
+    }
+
+    /** The key that leads to an Ascend. */
+    public static net.minecraft.network.chat.Component ascendKey() {
+        //? if <1.21.2 {
+        return com.botwclimb.ultrahand.client.UltraClient.KEY.getTranslatedKeyMessage();
+        //?} else {
+        /*return ASCEND.getTranslatedKeyMessage();
+        *///?}
+    }
+
+    /** How to use Ascend, in words. */
+    public static net.minecraft.network.chat.Component ascendUse() {
+        //? if <1.21.2 {
+        return net.minecraft.network.chat.Component.translatable("gui.botwclimb.altar.ascend.use_hold", ascendKey());
+        //?} else {
+        /*return net.minecraft.network.chat.Component.translatable("gui.botwclimb.altar.ascend.use", ascendKey());
+        *///?}
     }
 }

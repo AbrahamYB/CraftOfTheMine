@@ -121,7 +121,7 @@ public final class UltraPose {
 
         @Override
         public void render(PoseStack ps, MultiBufferSource buffer, int light, AbstractClientPlayer p, float swing, float swingAmount, float pt, float age, float yaw, float pitch) {
-            if (!UltraClient.ACTS.containsKey(p.getId()) || pt > 1.001f || net.minecraft.client.Minecraft.getInstance().screen != null) return; // not the doll in the inventory
+            if (!UltraClient.ACTS.containsKey(p.getId()) || pt > 1.001f || net.minecraft.client.Minecraft.getInstance().screen != null && !(net.minecraft.client.Minecraft.getInstance().screen instanceof AbilityWheel)) return; // not the doll in the inventory
             var m = getParentModel();
             LIMBS.put(p.getId(), new Limbs(at(ps, m.rightArm, false), at(ps, m.rightArm, true), at(ps, m.body, false), at(ps, m.rightLeg, false), at(ps, m.rightLeg, true),
                     at(ps, m.leftLeg, false), at(ps, m.leftLeg, true), p.getSkin().model().name().equals("SLIM"), ClientCompat.cameraPos()));

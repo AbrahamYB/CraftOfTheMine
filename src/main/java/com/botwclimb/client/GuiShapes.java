@@ -243,6 +243,14 @@ public final class GuiShapes {
         }
     }
 
+    /** One flat quad, its corners in order round it. */
+    public static void quad(Matrix4f m, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, int argb) {
+        float[] x = {x0, x1, x2, x3}, y = {y0, y1, y2, y3};
+        var buf = com.mojang.blaze3d.vertex.Tesselator.getInstance().begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS, com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR);
+        for (int k : order(x0, y0, x1, y1, x2, y2, x3, y3)) buf.addVertex(m, x[k], y[k], 0f).setColor(argb);
+        com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(buf.buildOrThrow());
+    }
+
     public static void end() {
         com.mojang.blaze3d.systems.RenderSystem.disableBlend();
     }

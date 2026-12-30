@@ -105,7 +105,7 @@ public final class GuideScenes {
             s.block(Blocks.GRASS_BLOCK.defaultBlockState(), x, 5, z, t, at + 3);
         }
         s.note(t, HERE_AT + 8, UP_KEY - 6, "ascend_stand", PX, CEILING, 3f, true);
-        var key = com.botwclimb.client.ClimbKeys.ASCEND.getTranslatedKeyMessage();
+        var key = com.botwclimb.client.ClimbKeys.ascendKey();
         s.key(t, UP_KEY, PX, 3.3f, PZ, key);
         float pz = column(t);
         s.key(t, DOWN_KEY, PX, GROUND + 2.3f, pz, key);

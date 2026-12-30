@@ -50,8 +50,8 @@ public final class UltraHud {
         if (flashing != null && since < 7f) prompt(mc, g, cx + 29, cy + 84, flashing, since, true);
         if (a == null) return;
         if (a.phase == Ultrahand.AIM) {
-            if (now - a.started > 2f) crosshair(g, cx, cy, a.target != null, now);
-            if (since >= 7f || flashing == null) prompt(mc, g, cx + 29, cy + 84, "grab", 0f, a.target != null);
+            if (now - a.started > 2f) crosshair(g, cx, cy, (a.target != null || a.prey != null), now);
+            if (since >= 7f || flashing == null) prompt(mc, g, cx + 29, cy + 84, "grab", 0f, (a.target != null || a.prey != null));
             hints(mc, g, "cancel");
         } else if (a.phase == Ultrahand.HOLD) {
             if (a.side != null) prompt(mc, g, cx + 29, cy + 84, "attach", 0f, true);
@@ -93,7 +93,7 @@ public final class UltraHud {
     }
 
     /** A little mouse, 6 x 9, with the right or the left button down. */
-    private static void mouse(GuiGraphics g, int x, int y, boolean rightButton, int alpha) {
+    static void mouse(GuiGraphics g, int x, int y, boolean rightButton, int alpha) {
         int ink = alpha | 0x1E1E1E, red = alpha | 0xE1502D;
         g.fill(x + 1, y, x + 6, y + 1, ink);
         g.fill(x + 1, y + 9, x + 6, y + 10, ink);

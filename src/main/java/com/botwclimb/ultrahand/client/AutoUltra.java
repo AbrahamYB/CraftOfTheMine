@@ -42,6 +42,14 @@ public final class AutoUltra {
         if (t < -100) t = -10;
         t++;
         var p = mc.player;
+        if (Boolean.getBoolean("botwclimb.wheel")) {
+            wheel(mc);
+            return;
+        }
+        if (Boolean.getBoolean("botwclimb.mobs")) {
+            mobs(mc);
+            return;
+        }
         Vec3 chest = Vec3.atCenterOf(base.offset(3, 0, -3)), top = Vec3.atCenterOf(base.offset(0, 4, -4));
         if (t < 0) look(p, base.getCenter().add(0.6, 1.2, -4), 1f);
         if (t == 0) UltraClient.toggle(); // 2.7 s into the clip
@@ -59,6 +67,80 @@ public final class AutoUltra {
         if (t >= 0 && t % 2 == 0) ClientCompat.screenshot(mc.gameDirectory, String.format("u_%03d.png", t));
         if (t == 236) {
             BotwClimb.LOGGER.info("AutoUltra: on top is {}", mc.level.getBlockState(base.offset(0, 4, -4)));
+            mc.stop();
+        }
+    }
+
+    /** The choice of abilities with two, three and four sides; then it is taken, and the hand comes out. */
+    private static void wheel(Minecraft mc) {
+        var me = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
+        var key = UltraClient.KEY.getKey();
+        if (t == 0) {
+            me.setData(BotwClimb.ASCEND_LEARNED, false);
+            mc.player.setData(BotwClimb.ASCEND_LEARNED, false);
+            AbilityWheel.show(2, 0); // not learned
+        }
+        if (t == 10) {
+            me.setData(BotwClimb.ASCEND_LEARNED, true);
+            mc.player.setData(BotwClimb.ASCEND_LEARNED, true);
+            AbilityWheel.show(2, 0);
+        }
+        if (t == 20) AbilityWheel.show(3, 1);
+        if (t == 30) AbilityWheel.show(4, 3);
+        if (t == 40) mc.setScreen(null);
+        if (t == 42 || t == 60) { // held (as the keyboard would say it), then a short press
+            net.minecraft.client.KeyMapping.click(key);
+            net.minecraft.client.KeyMapping.set(key, t == 42);
+        }
+        if (t == 49 && mc.screen instanceof AbilityWheel w) w.mouseMoved(w.width, w.height / 2.0);
+        if (t == 52 && mc.screen != null) mc.screen.keyReleased(key.getValue(), 0, 0);
+        if (t == 59 || t == 66) BotwClimb.LOGGER.info("AutoUltra: at {} the hand is {}", t, UltraClient.mine() == null ? "away" : "out"); // out by the choice, away by the press
+        if (t == 70) { // and a short press again: out, without the choice
+            net.minecraft.client.KeyMapping.click(key);
+        }
+        if (t < 40 && t % 10 == 8 || t == 48 || t == 51 || t == 54) ClientCompat.screenshot(mc.gameDirectory, String.format("w_%03d.png", t));
+        if (t == 90) {
+            BotwClimb.LOGGER.info("AutoUltra: after the choice the screen is {} and the hand is {}", mc.screen, UltraClient.mine() == null ? "away" : "out");
+            mc.stop();
+        }
+    }
+
+    private static int cow;
+
+    /** Animals, then a door, a bed and plain earth, each aimed at, lifted and let go. */
+    private static void mobs(Minecraft mc) {
+        var p = mc.player;
+        if (t == 0) mc.getSingleplayerServer().execute(() -> {
+            ServerLevel level = mc.getSingleplayerServer().overworld();
+            var kinds = java.util.List.of(net.minecraft.world.entity.EntityType.COW, net.minecraft.world.entity.EntityType.SHEEP, net.minecraft.world.entity.EntityType.CREEPER, net.minecraft.world.entity.EntityType.BOAT, net.minecraft.world.entity.EntityType.WOLF);
+            for (int i = 0; i < kinds.size(); i++) {
+                var e = kinds.get(i).create(level);
+                e.moveTo(base.getX() + 0.5 + (i - 1.5) * 1.9, base.getY(), base.getZ() - 5.5, 0, 0);
+                if (e instanceof net.minecraft.world.entity.Mob m) m.setNoAi(i != 0);
+                level.addFreshEntity(e);
+                if (i == 0) cow = e.getId();
+            }
+            for (int y = 0; y < 6; y++) for (int x = -1; x < 1; x++) level.setBlock(base.offset(x, y, -4), Blocks.AIR.defaultBlockState(), 2);
+            var door = Blocks.OAK_DOOR.defaultBlockState();
+            level.setBlock(base.offset(-3, 0, -3), door, 2 | 16);
+            level.setBlock(base.offset(-3, 1, -3), Ultrahand.otherHalf(door), 2 | 16);
+        });
+        if (t == 10) UltraClient.toggle();
+        var e = mc.level.getEntity(cow);
+        UltraClient.Act a = UltraClient.mine();
+        if (a != null && e != null && t < 60) aim(p, e.position().add(0, 0.8, 0), 0.4f);
+        if (t == 40) UltraClient.press();
+        if (t >= 60 && t < 130) look(p, base.getCenter().add(1.5, 1.2, -5), 0.1f);
+        if (t == 80) UltraClient.wheel(1, true, true);
+        if (t == 110) UltraClient.press(); // lets go
+        if (t == 118) UltraClient.toggle();
+        if (t >= 125 && t < 150) aim(p, Vec3.atCenterOf(base.offset(-3, 1, -3)), 0.3f);
+        if (t == 150) UltraClient.press();
+        if (t >= 155 && t < 200) look(p, base.getCenter().add(1, 1, -5), 0.1f);
+        if (t == 190) UltraClient.press();
+        if (t % 6 == 0) ClientCompat.screenshot(mc.gameDirectory, String.format("m_%03d.png", t));
+        if (t == 200) {
+            BotwClimb.LOGGER.info("AutoUltra: the cow is {}", e);
             mc.stop();
         }
     }

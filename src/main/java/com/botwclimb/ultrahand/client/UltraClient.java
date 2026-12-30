@@ -47,6 +47,8 @@ public final class UltraClient {
         Vec3 at, atO, mid, midO;
         Quaternionf turn = new Quaternionf(), turnO = new Quaternionf();
         BlockPos glue = BlockPos.ZERO, target;
+        /** Something alive (or a boat, a cart, an item): aimed at, or held. */
+        net.minecraft.world.entity.Entity prey;
         Direction side;
         float glueSince;
 
@@ -99,8 +101,8 @@ public final class UltraClient {
             if (p.phase() == Ultrahand.STUCK) {
                 STUCK.add(new Stuck(p.pos(), p.side(), clock));
                 UltraSounds.stuck(p.pos());
-            } else if (p.entity() != 0) {
-                LOOSE.put(p.entity(), Block.stateById(p.state()));
+            } else if (a != null && a.phase >= Ultrahand.HOLD) {
+                if (p.entity() != 0) LOOSE.put(p.entity(), Block.stateById(p.state()));
                 UltraSounds.dropped(mc.level.getEntity(p.player()));
             }
             if (a != null) UltraPose.leave(p.player(), a);
@@ -115,8 +117,9 @@ public final class UltraClient {
         a.since = clock;
         a.entity = p.entity();
         if (p.phase() == Ultrahand.HOLD) {
-            a.block = Block.stateById(p.state());
-            a.at = a.atO = a.mid = a.midO = Vec3.atCenterOf(p.pos());
+            a.block = p.state() == 0 ? null : Block.stateById(p.state());
+            a.prey = a.block == null ? mc.level.getEntity(p.entity()) : null;
+            a.at = a.atO = a.mid = a.midO = a.prey == null ? Vec3.atCenterOf(p.pos()) : a.prey.position().add(0, a.prey.getBbHeight() / 2, 0);
             a.turn = new Quaternionf();
             a.turnO = new Quaternionf();
             a.side = null;
@@ -140,7 +143,10 @@ public final class UltraClient {
         if (a.phase != Ultrahand.HOLD) return;
         if (p.side() != null && (a.side == null || !a.glue.equals(p.glue()) || a.side != p.side())) {
             if (a.side == null) a.glueSince = clock;
-            UltraSounds.glue(a.at);
+            if (a.side == null && clock - blip > 8) { // not at every block it passes
+                UltraSounds.glue(a.at);
+                blip = clock;
+            }
         }
         a.glue = p.glue();
         a.side = p.side();
@@ -149,10 +155,10 @@ public final class UltraClient {
     // ------------------------------------------------------------------------------------------------ the player's own controls
 
     private static void ask(int what, BlockPos pos) {
-        ClientCompat.sendToServer(new UltraNet.Ask(what, pos, dist, turn, tip));
+        ClientCompat.sendToServer(new UltraNet.Ask(what, pos, 0, dist, turn, tip));
     }
 
-    /** The key: takes the hand out, or puts it away. */
+    /** Takes the hand out, or puts it away. */
     public static void toggle() {
         ask(mine() == null ? UltraNet.START : UltraNet.STOP, BlockPos.ZERO);
     }
@@ -161,9 +167,14 @@ public final class UltraClient {
     public static void press() {
         Act a = mine();
         if (a == null) return;
-        if (a.phase == Ultrahand.AIM && a.target != null) {
+        if (a.phase == Ultrahand.AIM && a.prey != null) {
+            UltraHud.pressed("grab");
+            ClientCompat.sendToServer(new UltraNet.Ask(UltraNet.CATCH, BlockPos.ZERO, a.prey.getId(), dist, turn, tip));
+        } else if (a.phase == Ultrahand.AIM && a.target != null) {
             UltraHud.pressed("grab");
             ask(UltraNet.GRAB, a.target);
+        } else if (a.phase == Ultrahand.HOLD && a.block == null) {
+            ask(UltraNet.STOP, BlockPos.ZERO); // an animal is not glued to anything
         } else if (a.phase == Ultrahand.HOLD && a.side != null) {
             UltraHud.pressed("attach");
             ask(UltraNet.ATTACH, BlockPos.ZERO);
@@ -199,7 +210,7 @@ public final class UltraClient {
         LOOSE.keySet().removeIf(id -> mc.level.getEntity(id) == null);
         ACTS.keySet().removeIf(id -> mc.level.getEntity(id) == null);
         STUCK.removeIf(s -> clock - s.since > 70);
-        while (KEY.consumeClick()) if (mc.screen == null) toggle();
+        AbilityWheel.tick(mc);
         Act a = mine();
         if (a != null) lastUsed = clock;
         boolean view = a != null || clock - lastUsed < LINGER; // the view stays to see it stick
@@ -212,17 +223,22 @@ public final class UltraClient {
         for (KeyMapping slot : mc.options.keyHotbarSlots) while (slot.consumeClick()) { /* the hands are busy, and the turn key may be one of these */ }
         while (mc.options.keyAttack.consumeClick()) if (mc.screen == null) ask(UltraNet.STOP, BlockPos.ZERO);
         while (mc.options.keyUse.consumeClick()) if (mc.screen == null) press();
-        a.target = a.phase == Ultrahand.AIM ? aimed(mc) : null;
+        aim(mc, a);
         UltraWorld.scan(mc, clock);
     }
 
-    /** The movable block under the crosshair, if there is one in reach. */
-    private static BlockPos aimed(Minecraft mc) {
+    /** Finds what is under the crosshair, if it is in reach: a block, or something alive in front of it. */
+    private static void aim(Minecraft mc, Act a) {
+        a.target = null;
+        if (a.phase != Ultrahand.AIM) return;
         Vec3 cam = ClientCompat.cameraPos(), look = mc.player.getLookAngle(), eye = mc.player.getEyePosition();
-        Vec3 from = cam.add(look.scale(Math.max(0, eye.subtract(cam).dot(look) + 0.3))); // from beside the head on, not from behind it
-        var hit = mc.level.clip(new ClipContext(from, from.add(look.scale(Ultrahand.REACH)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
-        if (hit.getType() == HitResult.Type.MISS || Vec3.atCenterOf(hit.getBlockPos()).distanceTo(eye) > Ultrahand.REACH) return null;
-        return Ultrahand.movable(mc.level.getBlockState(hit.getBlockPos()), mc.level, hit.getBlockPos()) ? hit.getBlockPos() : null;
+        Vec3 from = cam.add(look.scale(Math.max(0, eye.subtract(cam).dot(look) + 0.3))), to = from.add(look.scale(Ultrahand.REACH)); // from beside the head on, not from behind it
+        var hit = mc.level.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+        if (hit.getType() != HitResult.Type.MISS) to = hit.getLocation();
+        var alive = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(mc.player, from, to, new net.minecraft.world.phys.AABB(from, to).inflate(1), Ultrahand::movable, from.distanceToSqr(to));
+        a.prey = alive == null ? null : alive.getEntity();
+        if (a.prey != null || hit.getType() == HitResult.Type.MISS || Vec3.atCenterOf(hit.getBlockPos()).distanceTo(eye) > Ultrahand.REACH) return;
+        if (Ultrahand.movable(mc.level.getBlockState(hit.getBlockPos()), mc.level, hit.getBlockPos())) a.target = hit.getBlockPos();
     }
 
     @SubscribeEvent
@@ -251,7 +267,7 @@ public final class UltraClient {
     /** 0..1: the camera has moved over to the right shoulder; and up over the head, while something is held. */
     private static float shoulder, shoulderO, lift, liftO;
     private static final int LINGER = 18;
-    private static int lastUsed = -100;
+    private static int lastUsed = -100, blip = -100;
     private static boolean glued;
 
     /** While something is held the camera looks up (or down) less than the player does: it stays behind them, and what they lift rises on the screen. */
