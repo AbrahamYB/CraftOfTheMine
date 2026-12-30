@@ -1024,7 +1024,7 @@ public class ClimbPlannerTests {
         var other = airborneShooter(h, new Vec3(8.5, 3.0, 5.5));
         var near = baby(h, new Vec3(7.5, 2.0, 7.5));
         near.setNoGravity(true);
-        var far = baby(h, new Vec3(5.5, 2.0, 5.5 + 20)); // beyond the range
+        var far = baby(h, new Vec3(5.5, 2.0 + 20, 5.5)); // beyond the range (up, where no other test is)
         far.setNoGravity(true);
         int nearAge = ran(near);
         int[] mark = new int[2];

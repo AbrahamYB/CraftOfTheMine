@@ -8,12 +8,12 @@ import net.minecraft.client.Minecraft;
  * older version, a backup warning). This logs which screen is up while there is no level and answers a confirmation screen with its
  * first button, the way the player would, so the harness never waits for a click that nobody makes.
  */
-final class AutoConfirm {
+public final class AutoConfirm {
     private static int waited;
 
     private AutoConfirm() {}
 
-    static void pump(Minecraft mc) {
+    public static void pump(Minecraft mc) {
         if (mc.level != null) return;
         var screen = mc.screen;
         if (screen == null) return;

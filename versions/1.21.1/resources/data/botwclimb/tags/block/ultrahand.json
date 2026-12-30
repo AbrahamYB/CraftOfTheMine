@@ -1,0 +1,9 @@
+{
+  "values": [
+    "#minecraft:planks", "#minecraft:wool", "#minecraft:shulker_boxes", "#minecraft:anvil", "#c:chests", "#c:barrels", "#c:storage_blocks",
+    "#c:player_workstations/crafting_tables", "#c:player_workstations/furnaces", "#c:bookshelves", "#c:glass_blocks",
+    "minecraft:slime_block", "minecraft:honey_block", "minecraft:piston", "minecraft:sticky_piston", "minecraft:tnt", "minecraft:observer", "minecraft:dispenser",
+    "minecraft:dropper", "minecraft:crafter", "minecraft:target", "minecraft:note_block", "minecraft:jukebox", "minecraft:hay_block", "minecraft:smoker",
+    "minecraft:blast_furnace", "minecraft:composter", "minecraft:cauldron", "minecraft:lectern", "minecraft:redstone_lamp", "minecraft:scaffolding"
+  ]
+}

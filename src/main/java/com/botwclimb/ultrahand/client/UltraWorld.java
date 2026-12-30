@@ -1,0 +1,586 @@
+package com.botwclimb.ultrahand.client;
+
+import com.botwclimb.BotwClimb;
+import com.botwclimb.client.ClientCompat;
+import com.botwclimb.ultrahand.Ultrahand;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Everything Ultrahand puts in the world. Movable blocks are washed orange, the one aimed at or held green; the arm glows and lights the
+ * ground; a grab draws jagged rings of pixels in onto the block; a braid of light holds it; glue reaches for the block it would stick to; and a
+ * star and a bright seam show that it stuck.
+ * <p>
+ * The held block itself goes through the game's buffers, so it is lit like the world. All light is flat colour, drawn after the finished
+ * level straight to the screen, so a shader pack leaves its colours alone (as with the ribbons of an Ascend).
+ */
+@EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
+public final class UltraWorld {
+    private UltraWorld() {}
+
+    private static final int ORANGE = 0xFF9664, GREEN = 0x3CDC96, MINT = 0x69E6B4, CORE = 0xEBFFF5, EDGE = 0x78FF3C, GLUE = 0xCDF5AF, SPARK = 0xFCFC96, SEAM = 0x2DF596;
+
+    // ------------------------------------------------------------------------------------------------ what is movable nearby
+
+    private static final int AROUND = 22, UP = 14, MOST = 900;
+    private static List<BlockPos> movable = List.of();
+    private static int scanned = -100;
+
+    /** Looks for movable blocks round the player, a few times a second. */
+    static void scan(Minecraft mc, int clock) {
+        if (clock - scanned < 8 && clock >= scanned) return;
+        scanned = clock;
+        BlockPos me = mc.player.blockPosition();
+        var found = new ArrayList<BlockPos>();
+        var at = new BlockPos.MutableBlockPos();
+        for (int y = -UP; y <= UP; y++) for (int x = -AROUND; x <= AROUND; x++) for (int z = -AROUND; z <= AROUND; z++) {
+            at.set(me.getX() + x, me.getY() + y, me.getZ() + z);
+            BlockState s = mc.level.getBlockState(at);
+            if (!s.isAir() && Ultrahand.movable(s, mc.level, at)) found.add(at.immutable());
+        }
+        if (found.size() > MOST) {
+            found.sort(java.util.Comparator.comparingDouble(p -> p.distSqr(me)));
+            found.subList(MOST, found.size()).clear();
+        }
+        movable = found;
+    }
+
+    // ------------------------------------------------------------------------------------------------ drawing
+
+    private static final ByteBufferBuilder BLEND = new ByteBufferBuilder(1 << 18), LIGHT = new ByteBufferBuilder(1 << 18), LEAVES = new ByteBufferBuilder(1 << 16);
+    /** Blended colour, and light that is added. Coordinates are relative to the camera. */
+    private static BufferBuilder blend, light, leaves;
+    private static Vec3 cam;
+    private static Vector3f right, up, toward;
+
+    @SubscribeEvent
+    public static void onStage(RenderLevelStageEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || UltraClient.ACTS.isEmpty() && UltraClient.LOOSE.isEmpty() && UltraClient.STUCK.isEmpty()) return;
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) held(mc, event);
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
+        cam = ClientCompat.cameraPos();
+        var c = mc.gameRenderer.getMainCamera();
+        right = new Vector3f(c.getLeftVector()).negate();
+        up = new Vector3f(c.getUpVector());
+        toward = new Vector3f(c.getLookVector()).negate();
+        blend = new BufferBuilder(BLEND, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        light = new BufferBuilder(LIGHT, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        leaves = new BufferBuilder(LEAVES, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        float pt = ClientCompat.partialTick(false);
+        UltraClient.Act mine = UltraClient.mine();
+        if (mine != null && mine.phase != Ultrahand.PULL) tints(mc, mine);
+        for (var e : UltraClient.ACTS.entrySet()) act(mc, e.getValue(), UltraPose.LIMBS.get(e.getKey()), pt);
+        for (var s : UltraClient.STUCK) stuck(mc, s);
+
+        var view = RenderSystem.getModelViewStack();
+        view.pushMatrix();
+        view.set(event.getModelViewMatrix());
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.backupProjectionMatrix();
+        RenderSystem.setProjectionMatrix(event.getProjectionMatrix(), VertexSorting.DISTANCE_TO_ORIGIN);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.enableBlend();
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(515);
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        RenderSystem.enablePolygonOffset();
+        RenderSystem.polygonOffset(-1f, -4f);
+        RenderSystem.defaultBlendFunc();
+        flush(blend);
+        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+        flush(light);
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS);
+        flush(leaves);
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.polygonOffset(0f, 0f);
+        RenderSystem.disablePolygonOffset();
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
+        RenderSystem.restoreProjectionMatrix();
+        view.popMatrix();
+        RenderSystem.applyModelViewMatrix();
+    }
+
+    private static void flush(BufferBuilder b) {
+        var mesh = b.build();
+        if (mesh != null) BufferUploader.drawWithShader(mesh);
+    }
+
+    private static void v(BufferBuilder b, double x, double y, double z, int rgb, float a) {
+        b.addVertex((float) x, (float) y, (float) z).setColor(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, (int) (255 * Mth.clamp(a, 0f, 1f)));
+    }
+
+    private static void quad(BufferBuilder b, Vector3f p0, Vector3f p1, Vector3f p2, Vector3f p3, int rgb, float a) {
+        v(b, p0.x, p0.y, p0.z, rgb, a);
+        v(b, p1.x, p1.y, p1.z, rgb, a);
+        v(b, p2.x, p2.y, p2.z, rgb, a);
+        v(b, p3.x, p3.y, p3.z, rgb, a);
+    }
+
+    /** A square facing the camera. */
+    private static void dot(BufferBuilder b, Vector3f at, float half, int rgb, float a) {
+        Vector3f r = new Vector3f(right).mul(half), u = new Vector3f(up).mul(half);
+        quad(b, new Vector3f(at).sub(r).sub(u), new Vector3f(at).add(r).sub(u), new Vector3f(at).add(r).add(u), new Vector3f(at).sub(r).add(u), rgb, a);
+    }
+
+    private static int mix(int a, int b, float k) {
+        k = Mth.clamp(k, 0f, 1f);
+        return (int) Mth.lerp(k, a >> 16 & 255, b >> 16 & 255) << 16 | (int) Mth.lerp(k, a >> 8 & 255, b >> 8 & 255) << 8 | (int) Mth.lerp(k, a & 255, b & 255);
+    }
+
+    private static float smooth(float x) {
+        x = Mth.clamp(x, 0f, 1f);
+        return x * x * (3f - 2f * x);
+    }
+
+    private static float hash(int i, int salt) {
+        int h = i * 374761393 + salt * 668265263;
+        h = (h ^ h >>> 13) * 1274126177;
+        return ((h ^ h >>> 16) & 0xFFFF) / 65535f;
+    }
+
+    /** Smooth noise from -1 to 1 along x. */
+    private static float noise(float x, int salt) {
+        int i = Mth.floor(x);
+        return Mth.lerp(smooth(x - i), hash(i, salt), hash(i + 1, salt)) * 2f - 1f;
+    }
+
+    private static Vector3f rel(Vec3 p) {
+        return new Vector3f((float) (p.x - cam.x), (float) (p.y - cam.y), (float) (p.z - cam.z));
+    }
+
+    // ---- the held block, and the tints
+
+    private static void held(Minecraft mc, RenderLevelStageEvent event) {
+        var buffers = mc.renderBuffers().bufferSource();
+        float pt = ClientCompat.partialTick(false);
+        PoseStack ps = event.getPoseStack();
+        Vec3 c = ClientCompat.cameraPos();
+        for (UltraClient.Act a : UltraClient.ACTS.values()) if (a.at != null && a.block != null && a.phase >= Ultrahand.HOLD) block(mc, ps, buffers, a.block, a.at(pt).subtract(c), a.at(pt), swayed(a, pt));
+        for (var e : UltraClient.LOOSE.entrySet()) {
+            var entity = mc.level.getEntity(e.getKey());
+            if (entity == null) continue;
+            Vec3 at = entity.getPosition(pt).add(0, 0.49, 0);
+            block(mc, ps, buffers, e.getValue(), at.subtract(c), at, new Quaternionf());
+        }
+        buffers.endBatch();
+    }
+
+    private static void block(Minecraft mc, PoseStack ps, net.minecraft.client.renderer.MultiBufferSource buffers, BlockState s, Vec3 rel, Vec3 at, Quaternionf turn) {
+        ps.pushPose();
+        ps.translate(rel.x, rel.y, rel.z);
+        ps.mulPose(turn);
+        ps.translate(-0.5, -0.5, -0.5);
+        mc.getBlockRenderer().renderSingleBlock(s, ps, buffers, LevelRenderer.getLightColor(mc.level, BlockPos.containing(at.add(0, 0.3, 0))), OverlayTexture.NO_OVERLAY);
+        ps.popPose();
+    }
+
+    /** The held block's turn as drawn: hanging a little askew and swaying, square again as it is pulled into place. */
+    private static Quaternionf swayed(UltraClient.Act a, float pt) {
+        float w = a.phase == Ultrahand.HOLD ? smooth(a.age() / 12f) : 1f - smooth(a.age() / Ultrahand.PULL_TICKS), t = UltraClient.now();
+        Quaternionf q = new Quaternionf().rotateZ(0f);
+        var p = Minecraft.getInstance().player;
+        float yaw = p == null ? 0f : -p.getViewYRot(pt) * Mth.DEG_TO_RAD;
+        q.rotateY(yaw).rotateX(w * (-0.22f + 0.07f * Mth.sin(t * 0.09f))).rotateZ(w * (-0.36f + 0.09f * Mth.sin(t * 0.07f + 1f))).rotateY(-yaw + w * 0.3f);
+        return q.mul(a.turn(pt));
+    }
+
+    private static void tints(Minecraft mc, UltraClient.Act a) {
+        float in = smooth((UltraClient.now() - a.started) / 3f) * 0.42f;
+        for (BlockPos p : movable) {
+            BlockState s = mc.level.getBlockState(p);
+            if (!Ultrahand.movable(s, mc.level, p)) continue;
+            boolean on = p.equals(a.target);
+            var shape = s.getShape(mc.level, p);
+            if (shape.isEmpty()) continue;
+            AABB box = shape.bounds();
+            for (Direction d : Direction.values()) {
+                BlockPos n = p.relative(d);
+                if (net.minecraft.world.level.block.Block.isShapeFullBlock(shape) && mc.level.getBlockState(n).isSolidRender(mc.level, n)) continue;
+                float shade = d == Direction.DOWN ? 0.7f : d == Direction.UP ? 1f : d.getAxis() == Direction.Axis.Z ? 0.92f : 0.82f;
+                face(blend, new Matrix4f().translation((float) (p.getX() - cam.x), (float) (p.getY() - cam.y), (float) (p.getZ() - cam.z)), box.inflate(0.002), d, mix(0, on ? GREEN : ORANGE, shade), on ? in * 1.35f : in);
+            }
+        }
+    }
+
+    private static void face(BufferBuilder b, Matrix4f m, AABB x, Direction d, int rgb, float a) {
+        float x0 = (float) x.minX, y0 = (float) x.minY, z0 = (float) x.minZ, x1 = (float) x.maxX, y1 = (float) x.maxY, z1 = (float) x.maxZ;
+        float[][] c = switch (d) {
+            case DOWN -> new float[][] {{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}};
+            case UP -> new float[][] {{x0, y1, z0}, {x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}};
+            case NORTH -> new float[][] {{x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, {x1, y0, z0}};
+            case SOUTH -> new float[][] {{x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
+            case WEST -> new float[][] {{x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}};
+            case EAST -> new float[][] {{x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}};
+        };
+        for (float[] p : c) {
+            Vector3f at = m.transformPosition(new Vector3f(p[0], p[1], p[2]));
+            v(b, at.x, at.y, at.z, rgb, a);
+        }
+    }
+
+    // ---- one player's hand
+
+    private static void act(Minecraft mc, UltraClient.Act a, UltraPose.Limbs l, float pt) {
+        float age = a.age();
+        if (l != null) {
+            Matrix4f shift = new Matrix4f().translation((float) (l.camera().x - cam.x), (float) (l.camera().y - cam.y), (float) (l.camera().z - cam.z));
+            float out = a.phase == Ultrahand.PULL ? 1f - smooth(age / 5f) : smooth((UltraClient.now() - a.started) / 3f), held = a.phase == Ultrahand.AIM ? 0f : smooth(age / 3f);
+            arm(new Matrix4f(shift).mul(l.arm()), new Matrix4f(shift).mul(l.hand()), l.slim(), out, held);
+            Vector3f hand = new Matrix4f(shift).mul(l.hand()).transformPosition(new Vector3f(-1f / 16f, 6f / 16f, 0f));
+            if (held < 1f) {
+                ground(mc, hand, out * (1f - held));
+                for (Matrix4f m : new Matrix4f[] {l.legR(), l.legL()}) lit(new Matrix4f(shift).mul(m), -2, 0, 2, 6, hand, out * (1f - held));
+                for (Matrix4f m : new Matrix4f[] {l.shinR(), l.shinL()}) lit(new Matrix4f(shift).mul(m), -2, 0, 2, 6, hand, out * (1f - held));
+                lit(new Matrix4f(shift).mul(l.body()), -4, 0, 4, 12, hand, out * (1f - held));
+            }
+            if (a.phase == Ultrahand.HOLD && a.at != null) {
+                ring(hand, age);
+                beam(a, hand, pt, age);
+            }
+        }
+        if (a.at == null) return;
+        if (a.phase == Ultrahand.HOLD) {
+            Vec3 at = a.at(pt);
+            AABB box = a.block.getShape(mc.level, BlockPos.containing(at)).isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : a.block.getShape(mc.level, BlockPos.containing(at)).bounds();
+            Matrix4f m = new Matrix4f().translation(rel(at)).rotate(swayed(a, pt)).translate(-0.5f, -0.5f, -0.5f);
+            for (Direction d : Direction.values()) {
+                Vector3f n = m.transformDirection(d.step());
+                face(blend, m, box.inflate(0.004), d, mix(0, GREEN, 0.86f + 0.14f * n.y), 0.55f);
+            }
+            burst(rel(at), age);
+        }
+        if (a.side != null && a.phase >= Ultrahand.HOLD) glue(a, pt);
+    }
+
+    /** Which of an arm's 4 x 12 pixels carry the light, from the shoulder down: a winding line. Each side of the arm starts a pixel further along. */
+    private static final String[] LINE = {"1100", "0100", "0111", "0001", "1101", "1001", "1011", "0010", "1110", "1000", "1011", "1101"};
+
+    /** The arm: orange and brown, wound round with light; while looking for something the forearm burns green. */
+    private static void arm(Matrix4f upper, Matrix4f lower, boolean slim, float out, float held) {
+        if (out <= 0.01f) return;
+        float x0 = slim ? -2f : -3f, e = 0.3f, t = UltraClient.now();
+        int w = slim ? 3 : 4;
+        for (int side = 0; side < 4; side++) for (int row = 0; row < 12; row++) {
+            int cells = side % 2 == 0 ? w : 4;
+            Matrix4f m = row < 6 ? upper : lower;
+            float y = row < 6 ? row - 2f : row - 6f;
+            for (int c = 0; c < cells; c++) {
+                boolean on = LINE[(row + side * 3) % 12].charAt(c) == '1';
+                float pulse = 0.85f + 0.15f * Mth.sin(t * 0.35f - row * 0.7f + side), speck = hash(row * 16 + c + side * 211, 5);
+                int base = speck < 0.45f ? 0x6E4628 : speck < 0.8f ? 0x96602F : 0xC8823C, line = mix(0, 0xF0FA96, pulse);
+                if (row >= 5) { // the forearm
+                    float white = noise(c * 0.45f + side * 3.1f + t * 0.03f, 6) + noise(row * 0.4f - t * 0.05f, 7) * 0.8f;
+                    int hot = speck < 0.16f ? 0x1E5A37 : white > 0.12f ? 0xF8FFF5 : white > -0.25f ? 0xAAFFBE : 0x50F082;
+                    base = mix(hot, base, held);
+                    line = mix(hot, line, held);
+                }
+                Vector3f[] q = new Vector3f[4];
+                float a0 = c, a1 = c + 1f, z0 = -2f - e, z1 = 2f + e, lo = x0 - e, hi = x0 + w + e;
+                for (int k = 0; k < 4; k++) {
+                    float u = k == 0 || k == 3 ? a0 : a1, vv = y + (k < 2 ? 0f : 1f);
+                    float wide = (u / cells) * (side % 2 == 0 ? hi - lo : z1 - z0);
+                    Vector3f at = switch (side) {
+                        case 0 -> new Vector3f(lo + wide, vv, z1);
+                        case 1 -> new Vector3f(hi, vv, z1 - wide);
+                        case 2 -> new Vector3f(hi - wide, vv, z0);
+                        default -> new Vector3f(lo, vv, z0 + wide);
+                    };
+                    q[k] = m.transformPosition(at.div(16f));
+                }
+                quad(blend, q[0], q[1], q[2], q[3], on ? line : base, out);
+                if (on || row >= 5 && held < 1f) quad(light, q[0], q[1], q[2], q[3], mix(0x28FF50, 0x8CA028, held), out * 0.25f * pulse);
+            }
+        }
+        // the end of the fist
+        Vector3f[] q = new Vector3f[4];
+        float[][] end = {{x0 - e, -2f - e}, {x0 + w + e, -2f - e}, {x0 + w + e, 2f + e}, {x0 - e, 2f + e}};
+        for (int k = 0; k < 4; k++) q[k] = lower.transformPosition(new Vector3f(end[k][0] / 16f, 6.25f / 16f, end[k][1] / 16f));
+        quad(blend, q[0], q[1], q[2], q[3], mix(0x8CFFAA, 0xF0FA96, held), out);
+        for (int i = 3; i > 0 && held < 1f; i--) dot(light, lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, 2.5f / 16f, 0f)), 0.13f * i, 0x3CFF6E, 0.09f * out * (1f - held)); // the air round it
+    }
+
+    /** The hand's light on a box of the body (model pixels), fading with the distance from the hand. */
+    private static void lit(Matrix4f m, float x0, float y0, float x1, float y1, Vector3f hand, float a) {
+        float e = 0.3f;
+        for (int side = 0; side < 4; side++) for (int row = 0; row < 3; row++) for (int c = 0; c < 2; c++) for (int k = 0; k < 4; k++) {
+            float u = (c + (k == 0 || k == 3 ? 0 : 1)) / 2f, y = Mth.lerp((row + (k < 2 ? 0 : 1)) / 3f, y0, y1), lo = x0 - e, hi = x1 + e, z = 2f + e;
+            Vector3f at = m.transformPosition((switch (side) {
+                case 0 -> new Vector3f(Mth.lerp(u, lo, hi), y, z);
+                case 1 -> new Vector3f(hi, y, Mth.lerp(u, z, -z));
+                case 2 -> new Vector3f(Mth.lerp(u, hi, lo), y, -z);
+                default -> new Vector3f(lo, y, Mth.lerp(u, -z, z));
+            }).div(16f));
+            float near = Math.max(0f, 1f - at.distance(hand) / 1.55f);
+            v(light, at.x, at.y, at.z, 0x14E650, a * near * near * 0.95f);
+        }
+    }
+
+    /** The hand's light on the ground: a pool of yellow green, over whatever ground there is. */
+    private static void ground(Minecraft mc, Vector3f hand, float a) {
+        double hx = hand.x + cam.x, hy = hand.y + cam.y, hz = hand.z + cam.z;
+        float reach = 2.3f, step = 0.25f;
+        int n = (int) (reach / step);
+        var at = new BlockPos.MutableBlockPos();
+        for (int i = -n; i < n; i++) for (int j = -n; j < n; j++) {
+            double x = (Math.floor(hx / step) + i) * step, z = (Math.floor(hz / step) + j) * step;
+            if (fall(x + step / 2, z + step / 2, hx, hz, reach) <= 0f) continue;
+            double top = Double.NaN;
+            for (int y = Mth.floor(hy); y > hy - 3; y--) {
+                at.set(Mth.floor(x + 0.01), y, Mth.floor(z + 0.01));
+                var shape = mc.level.getBlockState(at).getCollisionShape(mc.level, at);
+                if (shape.isEmpty()) continue;
+                top = y + shape.max(Direction.Axis.Y);
+                break;
+            }
+            if (Double.isNaN(top) || top > hy + 0.2) continue;
+            float down = (float) Mth.clamp(1.3 - (hy - top) * 0.4, 0, 1), y = (float) (top + 0.004 - cam.y);
+            for (int k = 0; k < 4; k++) {
+                double cx = x + (k == 1 || k == 2 ? step : 0), cz = z + (k > 1 ? step : 0);
+                v(light, cx - cam.x, y, cz - cam.z, 0x96F000, a * down * fall(cx, cz, hx, hz, reach) * 1.05f);
+            }
+        }
+        // the plants in it catch it too, leaf by leaf
+        var random = net.minecraft.util.RandomSource.create();
+        for (int x = Mth.floor(hx - reach); x <= hx + reach; x++) for (int z = Mth.floor(hz - reach); z <= hz + reach; z++) for (int y = Mth.floor(hy) - 2; y <= hy; y++) {
+            at.set(x, y, z);
+            BlockState s = mc.level.getBlockState(at);
+            if (s.isAir() || !(s.getBlock() instanceof net.minecraft.world.level.block.BushBlock)) continue;
+            Vec3 off = s.getOffset(mc.level, at);
+            random.setSeed(s.getSeed(at));
+            for (var q : mc.getBlockRenderer().getBlockModel(s).getQuads(s, null, random)) {
+                int[] d = q.getVertices();
+                for (int k = 0; k < 4; k++) {
+                    double vx = x + off.x + Float.intBitsToFloat(d[k * 8]), vy = y + off.y + Float.intBitsToFloat(d[k * 8 + 1]), vz = z + off.z + Float.intBitsToFloat(d[k * 8 + 2]);
+                    leaves.addVertex((float) (vx - cam.x), (float) (vy - cam.y), (float) (vz - cam.z)).setUv(Float.intBitsToFloat(d[k * 8 + 4]), Float.intBitsToFloat(d[k * 8 + 5]))
+                            .setColor(190, 255, 20, (int) (255 * Mth.clamp(a * 1.1f * fall(vx, vz, hx, hz, 1.8f), 0f, 1f)));
+                }
+            }
+        }
+    }
+
+    private static float fall(double x, double z, double hx, double hz, float reach) {
+        float d = (float) Math.sqrt((x - hx) * (x - hx) + (z - hz) * (z - hz)) / reach;
+        return d >= 1f ? 0f : (1f - d) * (1f - d);
+    }
+
+    // ---- the grab
+
+    /** A curve round {@code c} in the plane of the screen, drawn as squares of a grid. {@code from}..{@code to}: how much of the turn, from straight right counted up. */
+    private static void loop(BufferBuilder b, Vector3f c, float rx, float ry, float jag, int salt, float from, float to, float px, int rgb, float a) {
+        Set<Long> seen = new HashSet<>();
+        int n = (int) Math.ceil(Mth.TWO_PI * Math.max(rx, ry) * Math.abs(to - from) / px * 1.6f) + 4;
+        for (int i = 0; i <= n; i++) {
+            float k = i / (float) n, an = Mth.TWO_PI * Mth.lerp(k, from, to), r = 1f + jag * noise(an * 2.4f, salt) + jag * 0.5f * noise(an * 6f, salt + 1);
+            int gx = Math.round(rx * r * Mth.cos(an) / px), gy = Math.round(ry * r * Mth.sin(an) / px);
+            if (!seen.add((long) gx << 32 ^ gy & 0xFFFFFFFFL)) continue;
+            float ends = smooth(Math.min(k, 1f - k) * 6f);
+            if (hash(gx * 31 + gy, salt) > ends * 1.4f) continue;
+            dot(b, new Vector3f(c).add(new Vector3f(right).mul(gx * px)).add(new Vector3f(up).mul(gy * px)), px * 0.5f, rgb, a * (0.65f + 0.35f * hash(gx * 17 + gy * 5, salt + 3)) * ends);
+        }
+    }
+
+    /** The jagged rings that close in on the block just grabbed, and end as two bars of light at its sides. */
+    private static void burst(Vector3f at, float age) {
+        if (age < 2.5f || age > 15f) return;
+        Vector3f c = new Vector3f(at).add(new Vector3f(toward).mul(0.75f)); // in front of the block
+        float in = Mth.clamp((age - 2.5f) / 7f, 0f, 1f), r = Mth.lerp(in * in * (3f - 2f * in), 3.1f, 0.85f), flat = smooth((age - 8.5f) / 2f), gone = 1f - smooth((age - 12f) / 3f);
+        int rgb = mix(0x9CF5D7, 0x3CF56E, in);
+        float a = 0.9f * smooth((age - 2.5f) * 1.5f) * gone, px = Mth.lerp(flat, Mth.lerp(in, 0.19f, 0.13f), 0.17f);
+        for (BufferBuilder b : new BufferBuilder[] {blend, light}) {
+            float s = b == light ? 0.35f : 1f;
+            loop(b, c, r * (1f + 0.5f * flat), r * (1f - 0.86f * flat), 0.13f, 3 + (int) (age / 2f), -0.06f, 0.56f, px, rgb, a * s);
+            loop(b, c, r * (1.18f + 0.6f * flat), r * (1.12f - 0.9f * flat), 0.30f, 11 + (int) (age / 2f), 0.02f, 0.34f, px, rgb, a * 0.8f * s);
+            loop(b, c, r * (1.25f + 0.5f * flat), r * (1f - 0.9f * flat), 0.26f, 23 + (int) (age / 2f), 0.27f, 0.57f, px, rgb, a * 0.75f * s);
+        }
+    }
+
+    /** The thin pale ring that opens round the hand as it grabs. */
+    private static void ring(Vector3f hand, float age) {
+        if (age > 11f) return;
+        float k = age / 11f, r = Mth.lerp(1f - (1f - k) * (1f - k), 0.25f, 0.85f);
+        loop(blend, hand, r, r, 0.07f, 41, 0.06f, 0.95f, 0.045f, 0xE6FAAF, 0.9f * (1f - k * k));
+    }
+
+    // ---- the braid of light
+
+    /** Three broad ribbons, a white one, and four white shards that each run only part of the way. */
+    private static final int STRANDS = 8;
+
+    private static void beam(UltraClient.Act a, Vector3f hand, float pt, float age) {
+        Vector3f end = rel(a.at(pt)), bend = rel(a.midO.lerp(a.mid, pt)), way = new Vector3f(end).sub(hand);
+        float len = way.length(), t = UltraClient.now(), grown = smooth((age - 1f) / 6f), young = 1f - smooth((age - 3f) / 6f);
+        if (len < 0.2f || grown <= 0f) return;
+        way.div(len);
+        Vector3f sideways = new Vector3f(way).cross(toward);
+        if (sideways.lengthSquared() < 0.02f) sideways.set(right);
+        sideways.normalize();
+        Vector3f over = new Vector3f(sideways).cross(way).normalize();
+        Vector3f mid = new Vector3f(hand).add(bend).mul(0.5f); // the middle hangs behind when the block moves
+        int n = 26;
+        for (int s = 0; s < STRANDS; s++) {
+            float ph = s * Mth.TWO_PI / STRANDS + hash(s, 2) * 0.8f, own = hash(s, 7), dir = s % 2 == 0 ? 1f : -1f, wide = s < 3 ? Mth.lerp(own, 0.075f, 0.105f) : s == 3 ? 0.055f : 0.04f;
+            boolean white = s >= 3;
+            float part = s < 4 ? 0f : (s - 4) * 0.24f + 0.04f * Mth.sin(t * 0.05f + s), share = s < 4 ? 1f : 0.3f; // where a shard starts, and how long it is
+            Vector3f before = null;
+            Vector3f[] last = null;
+            float lastFade = 0f;
+            for (int i = 0; i <= n; i++) {
+                float k = i / (float) n * grown, turnBy = ph + dir * (k * (3.4f + own) + t * (0.10f + 0.05f * own));
+                float spread = 0.15f + 0.12f * (float) Math.pow(Math.sin(Math.PI * Math.min(1f, k * 0.85f + 0.02f)), 0.7), hook = smooth((k - 0.8f) / 0.2f);
+                float cos = Mth.cos(turnBy), sin = Mth.sin(turnBy);
+                if (young > 0f) { // the first strands are scratches: straight strokes with corners
+                    cos = Mth.lerp(young, cos, noise(k * 5f, s * 7 + 1));
+                    sin = Mth.lerp(young, sin, noise(k * 5f, s * 7 + 2));
+                }
+                Vector3f p = new Vector3f(hand).mul((1f - k) * (1f - k)).add(new Vector3f(mid).mul(2f * k * (1f - k))).add(new Vector3f(end).mul(k * k));
+                p.add(new Vector3f(sideways).mul(cos * spread * (1f + hook * 0.9f))).add(new Vector3f(over).mul(sin * spread * 0.7f));
+                p.sub(new Vector3f(way).mul(0.42f * hook)).add(new Vector3f(toward).mul(0.30f * hook)); // it takes hold of the side that faces the hand
+                float fade = smooth(k / 0.05f) * smooth((grown - k) / 0.10f + 0.15f), w = wide * (0.35f + 0.65f * Math.abs(Mth.sin(k * 4.2f + ph * 1.7f + t * 0.06f))) * (0.35f + 0.65f * smooth(k / 0.15f)) * (1f - 0.55f * smooth((k - 0.85f) / 0.15f)) + 0.006f;
+                if (s >= 4) { // pointed at both ends
+                    float in = (k - part) / share;
+                    w = in <= 0f || in >= 1f ? 0f : wide * Mth.sin(Mth.PI * in);
+                    fade = w > 0f ? Math.min(1f, fade * 3f) : 0f;
+                }
+                if (before != null) {
+                    Vector3f across = new Vector3f(p).sub(before).cross(p);
+                    if (across.lengthSquared() > 1e-9f) across.normalize(); else across.set(sideways);
+                    Vector3f[] edge = {new Vector3f(p).add(new Vector3f(across).mul(w)), new Vector3f(p).sub(new Vector3f(across).mul(w)), new Vector3f(across), new Vector3f(p)};
+                    if (last != null) strip(last, edge, lastFade, fade, white ? CORE : MINT, white, wide);
+                    last = edge;
+                    lastFade = fade;
+                }
+                before = p;
+            }
+        }
+    }
+
+    /** One piece of a strand: a wide soft edge of yellow green, the strand, and a white core. */
+    private static void strip(Vector3f[] a, Vector3f[] b, float fa, float fb, int rgb, boolean white, float wide) {
+        float halo = 0.022f + wide * 0.35f;
+        for (int s = -1; s <= 1; s += 2) {
+            Vector3f a0 = s > 0 ? a[0] : a[1], b0 = s > 0 ? b[0] : b[1], a1 = new Vector3f(a0).add(new Vector3f(a[2]).mul(s * halo)), b1 = new Vector3f(b0).add(new Vector3f(b[2]).mul(s * halo));
+            v(light, a0.x, a0.y, a0.z, EDGE, 0.55f * fa);
+            v(light, b0.x, b0.y, b0.z, EDGE, 0.55f * fb);
+            v(light, b1.x, b1.y, b1.z, EDGE, 0f);
+            v(light, a1.x, a1.y, a1.z, EDGE, 0f);
+        }
+        v(blend, a[0].x, a[0].y, a[0].z, rgb, 0.92f * fa);
+        v(blend, b[0].x, b[0].y, b[0].z, rgb, 0.92f * fb);
+        v(blend, b[1].x, b[1].y, b[1].z, rgb, 0.92f * fb);
+        v(blend, a[1].x, a[1].y, a[1].z, rgb, 0.92f * fa);
+        if (white || wide < 0.085f) return;
+        Vector3f a0 = new Vector3f(a[0]).lerp(a[1], 0.62f), a1 = new Vector3f(a[0]).lerp(a[1], 0.9f), b0 = new Vector3f(b[0]).lerp(b[1], 0.62f), b1 = new Vector3f(b[0]).lerp(b[1], 0.9f);
+        v(blend, a0.x, a0.y, a0.z, CORE, 0.75f * fa); // the light side of a flat strand
+        v(blend, b0.x, b0.y, b0.z, CORE, 0.75f * fb);
+        v(blend, b1.x, b1.y, b1.z, CORE, 0.75f * fb);
+        v(blend, a1.x, a1.y, a1.z, CORE, 0.75f * fa);
+    }
+
+    // ---- the glue
+
+    private static void glue(UltraClient.Act a, float pt) {
+        Direction d = a.side;
+        Vec3 foot = Vec3.atCenterOf(a.glue).subtract(Vec3.atLowerCornerOf(d.getNormal()).scale(0.49));
+        Vector3f from = rel(foot), to = rel(a.at(pt)), n = d.step();
+        Vector3f way = new Vector3f(to).sub(from);
+        float len = Math.max(0f, way.length() - 0.5f), t = UltraClient.now(), in = smooth((t - a.glueSince) / 3f), px = 0.0625f;
+        if (a.phase == Ultrahand.PULL) in *= 1f - smooth((a.age() - 6f) / 3f);
+        if (in <= 0f) return;
+        way.normalize();
+        // the splat on the block: a ragged patch of pixels on its side
+        Vector3f u = d.getAxis() == Direction.Axis.Y ? new Vector3f(1, 0, 0) : new Vector3f(0, 1, 0), w = new Vector3f(n).cross(u);
+        int step = (int) (t / 3f);
+        for (int layer = 0; layer < 4; layer++) for (int x = -5; x <= 5; x++) for (int y = -5; y <= 5; y++) {
+            float r = Mth.sqrt(x * x + y * y) * px, an = (float) Math.atan2(y, x), rim = (0.25f + 0.08f * noise(an * 1.6f + 20f + step * 0.15f, 3)) * in - layer * 0.05f;
+            if (r > rim) continue;
+            box(new Vector3f(from).add(new Vector3f(u).mul(x * px)).add(new Vector3f(w).mul(y * px)).add(new Vector3f(n).mul(px * layer)), u, w, n, px * 0.5f, px, mix(0, GLUE, 0.92f + 0.08f * hash(x * 13 + y, 8)), 0.97f);
+        }
+        // and the string of it that reaches for the held block, thin in the middle
+        int m = (int) (len / px);
+        for (int i = 0; i <= m; i++) {
+            float k = m == 0 ? 0f : i / (float) m, thick = (0.055f + 0.10f * (float) Math.pow(Math.abs(k - 0.4f) * 1.8f, 1.5)) * in * (0.85f + 0.15f * hash(i + step * 3, 4)) / Math.max(1f, len * 0.8f);
+            if (k > in) break;
+            Vector3f at = new Vector3f(from).add(new Vector3f(way).mul(i * px + 0.03f));
+            float snap = px * 0.5f;
+            thick = Math.max(snap, Math.round(thick / snap) * snap);
+            dot(blend, at, thick, GLUE, 0.97f);
+        }
+    }
+
+    /** A small flat box, drawn as its front and four thin sides. */
+    private static void box(Vector3f c, Vector3f u, Vector3f w, Vector3f n, float half, float high, int rgb, float a) {
+        Vector3f[] top = new Vector3f[4], foot = new Vector3f[4];
+        for (int k = 0; k < 4; k++) {
+            Vector3f p = new Vector3f(c).add(new Vector3f(u).mul(k == 0 || k == 3 ? -half : half)).add(new Vector3f(w).mul(k < 2 ? -half : half));
+            foot[k] = p;
+            top[k] = new Vector3f(p).add(new Vector3f(n).mul(high));
+        }
+        quad(blend, top[0], top[1], top[2], top[3], rgb, a);
+        for (int k = 0; k < 4; k++) quad(blend, foot[k], foot[(k + 1) % 4], top[(k + 1) % 4], top[k], mix(0, rgb, 0.85f), a);
+    }
+
+    /** It stuck: a star of short strokes flies out from the joint, and the seam shines and narrows away. */
+    private static void stuck(Minecraft mc, UltraClient.Stuck s) {
+        float age = UltraClient.now() - s.since();
+        if (age > 70f) return;
+        Vector3f n = s.side().step(), c = rel(Vec3.atCenterOf(s.pos())).sub(new Vector3f(n).mul(0.5f));
+        float seam = smooth((age - 1f) / 2f) * (1f - 0.78f * smooth((age - 5f) / 8f)) * (1f - smooth((age - 50f) / 20f)); // a thin line of it stays a while
+        if (seam > 0f) {
+            float h = 0.075f * seam, g = 0.512f;
+            boolean x = s.side().getAxis() == Direction.Axis.X, y = s.side().getAxis() == Direction.Axis.Y, z = s.side().getAxis() == Direction.Axis.Z;
+            AABB slab = new AABB(-(x ? h : g), -(y ? h : g), -(z ? h : g), x ? h : g, y ? h : g, z ? h : g);
+            Matrix4f m = new Matrix4f().translation(c);
+            for (Direction d : Direction.values()) {
+                face(blend, m, slab, d, SEAM, 0.98f);
+                face(light, m, slab.inflate(0.035), d, SEAM, 0.25f * seam);
+            }
+        }
+        float k = (age - 0.5f) / 6f;
+        if (k <= 0f || k >= 1f) return;
+        float ease = 1f - (1f - k) * (1f - k), len = 0.46f * smooth(k * 4f) * (1f - smooth((k - 0.45f) / 0.55f)), thick = 0.10f * (1f - 0.45f * k);
+        c.add(new Vector3f(toward).mul(0.72f));
+        for (int i = 0; i < 7; i++) {
+            float an = i * Mth.TWO_PI / 7f + 0.25f + 0.3f * hash(i, 77), r = 0.22f + 0.40f * ease;
+            Vector3f out = new Vector3f(right).mul(Mth.cos(an)).add(new Vector3f(up).mul(Mth.sin(an))), over = new Vector3f(right).mul(-Mth.sin(an)).add(new Vector3f(up).mul(Mth.cos(an)));
+            for (int part = 0; part < 2; part++) { // a stroke with its corners taken off
+                float cut = part == 0 ? 0f : thick * 0.45f, wide = part == 0 ? thick * 0.55f : thick;
+                Vector3f a = new Vector3f(c).add(new Vector3f(out).mul(r + cut)), b = new Vector3f(c).add(new Vector3f(out).mul(r + Math.max(cut, len - cut))), o = new Vector3f(over).mul(wide);
+                quad(blend, new Vector3f(a).sub(o), new Vector3f(b).sub(o), new Vector3f(b).add(o), new Vector3f(a).add(o), SPARK, 1f);
+            }
+        }
+    }
+}

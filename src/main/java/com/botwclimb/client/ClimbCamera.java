@@ -40,6 +40,9 @@ public final class ClimbCamera {
     private static float zoom = 1f, zoomO = 1f; // 0 = camera at the head, 1 = the normal third-person distance
     private static boolean afterLedge, riding; // riding: an Ascend or Descend holds the view at the normal distance, not the climb's wider one
     private static int settle;
+    /** Ultrahand is out: the same view, moved over the shoulder (see UltraClient). */
+    public static boolean shoulder;
+    private static boolean shoulderView; // kept until the camera is back, as riding is
 
     private ClimbCamera() {}
 
@@ -73,14 +76,14 @@ public final class ClimbCamera {
                     if (mc.options.getCameraType() != CameraType.THIRD_PERSON_BACK && !ClientParagliderController.bowAimActive()) {
                         set(mc, CameraType.THIRD_PERSON_BACK); // the bow aim camera may hold first person while drawing
                     }
-                    zoom = Math.min(1f, zoom + (saved == CameraType.THIRD_PERSON_BACK ? ZOOM_STEP_BACK * 0.7f : ZOOM_STEP));
+                    zoom = Math.min(1f, zoom + (saved == CameraType.THIRD_PERSON_BACK ? ZOOM_STEP_BACK * 0.7f : shoulder ? ZOOM_STEP * 2f : ZOOM_STEP));
                 }
             }
             case OUT -> {
                 if (want) { // grabbed a wall again while pulling in: turn around
                     phase = Phase.ON;
                 } else {
-                    zoom = Math.max(0f, zoom - (riding ? RIDE_STEP_BACK : ZOOM_STEP_BACK));
+                    zoom = Math.max(0f, zoom - (riding || shoulderView ? RIDE_STEP_BACK : ZOOM_STEP_BACK));
                     if (zoom <= 0f) { // now at the head (or back at the normal distance): switch to the player's own perspective
                         if (saved != CameraType.THIRD_PERSON_BACK) set(mc, saved);
                         if (saved.isFirstPerson() || saved == CameraType.THIRD_PERSON_BACK) finish();
@@ -101,6 +104,7 @@ public final class ClimbCamera {
         zoom = zoomO = 1f;
         afterLedge = false;
         riding = false;
+        shoulderView = false;
         settle = 0;
         Minecraft mc = Minecraft.getInstance();
         while (mc.options.keyTogglePerspective.consumeClick()) { /* a press from the last moment must not toggle now */ }
@@ -115,7 +119,7 @@ public final class ClimbCamera {
         float far = riding ? 1f : CAMERA_FARTHER;
         float mult = saved == CameraType.THIRD_PERSON_BACK
                 ? Mth.lerp(z, 1f, far)             // already third person: just ease out to the wider view
-                : far * (riding ? Mth.lerp(z, 0.2f, 1f) : Math.max(0.02f, z)); // a ride starts just behind the head, never inside it        // from the head (or the front view) out to the wider view
+                : far * (riding || shoulderView ? Mth.lerp(z, 0.2f, 1f) : Math.max(0.02f, z)); // a ride starts just behind the head, never inside it        // from the head (or the front view) out to the wider view
         event.setDistance(event.getDistance() * mult);
     }
 
@@ -133,6 +137,12 @@ public final class ClimbCamera {
         if (s != ClimbState.NONE) {
             afterLedge = s == ClimbState.LEDGE_TRANSITION;
             settle = LEDGE_SETTLE_TICKS;
+            return true;
+        }
+        if (shoulder) {
+            shoulderView = true;
+            afterLedge = false;
+            settle = 0;
             return true;
         }
         if (p.hasData(BotwClimb.PARAGLIDER) && p.getData(BotwClimb.PARAGLIDER).gliding

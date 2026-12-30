@@ -1,0 +1,106 @@
+package com.botwclimb.ultrahand.client;
+
+import com.botwclimb.BotwClimb;
+import com.botwclimb.client.ClientCompat;
+import com.botwclimb.ultrahand.Ultrahand;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+/** Dev only (the auto client with -Dbotwclimb.ultra=true): plays the reference's Ultrahand scene, at its timing, and saves stills. No real keys. */
+@EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
+public final class AutoUltra {
+    private AutoUltra() {}
+
+    private static final boolean ON = Boolean.getBoolean("botwclimb.autotest") && Boolean.getBoolean("botwclimb.ultra");
+    private static int wait, t = -1000;
+    private static BlockPos base;
+
+    @SubscribeEvent
+    public static void tick(ClientTickEvent.Post event) {
+        if (!ON) return;
+        Minecraft mc = Minecraft.getInstance();
+        com.botwclimb.dev.AutoConfirm.pump(mc);
+        if (mc.level == null || mc.player == null || mc.getSingleplayerServer() == null) return;
+        if (mc.player.isDeadOrDying()) {
+            mc.player.respawn();
+            return;
+        }
+        if (++wait == 60) mc.getSingleplayerServer().execute(AutoUltra::scene);
+        if (wait < 160 || base == null) return;
+        if (t < -100) t = -10;
+        t++;
+        var p = mc.player;
+        Vec3 chest = Vec3.atCenterOf(base.offset(3, 0, -3)), top = Vec3.atCenterOf(base.offset(0, 4, -4));
+        if (t < 0) look(p, base.getCenter().add(0.6, 1.2, -4), 1f);
+        if (t == 0) UltraClient.toggle(); // 2.7 s into the clip
+        if (t >= 8 && t < 34) aim(p, chest, 0.22f);
+        if (t == 34) UltraClient.press();
+        if (t >= 34 && t < 46) aim(p, chest, 0.2f);
+        UltraClient.Act a = UltraClient.mine();
+        if (t >= 50 && a != null && a.phase == Ultrahand.HOLD) {
+            Vec3 to = t < 70 ? chest.add(0.2, 1.3, -0.2) : t < 100 ? Vec3.atCenterOf(base.offset(2, 2, -4)).add(-0.35, 0.1, 0.3) : t < 150 ? top.add(0.5, 0.9, 0.2) : top.add(0.35, 0.75, 0.1);
+            look(p, to.add(0, -Ultrahand.RISE, 0), 0.12f);
+            UltraClient.hold((float) to.add(0, -Ultrahand.RISE, 0).distanceTo(p.getEyePosition()));
+        }
+        if ((t == 110 || t == 116) && Boolean.getBoolean("botwclimb.turn")) UltraClient.wheel(1, true, false); // a quarter turn
+        if (t == 184) UltraClient.press();
+        if (t >= 0 && t % 2 == 0) ClientCompat.screenshot(mc.gameDirectory, String.format("u_%03d.png", t));
+        if (t == 236) {
+            BotwClimb.LOGGER.info("AutoUltra: on top is {}", mc.level.getBlockState(base.offset(0, 4, -4)));
+            mc.stop();
+        }
+    }
+
+    private static void aim(net.minecraft.client.player.LocalPlayer p, Vec3 at, float k) {
+        turn(p, at.subtract(ClientCompat.cameraPos()), k);
+    }
+
+    private static void look(net.minecraft.client.player.LocalPlayer p, Vec3 at, float k) {
+        turn(p, at.subtract(p.getEyePosition()), k);
+    }
+
+    private static void turn(net.minecraft.client.player.LocalPlayer p, Vec3 to, float k) {
+        float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z)), pitch = (float) -Math.toDegrees(Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)));
+        p.setYRot(p.getYRot() + Mth.wrapDegrees(yaw - p.getYRot()) * k);
+        p.setXRot(p.getXRot() + (pitch - p.getXRot()) * k);
+        p.setYHeadRot(p.getYRot());
+    }
+
+    private static void scene() {
+        var p = Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0);
+        ServerLevel level = p.serverLevel();
+        BlockPos b = new BlockPos(p.blockPosition().getX(), 170, p.blockPosition().getZ());
+        p.setGameMode(GameType.SURVIVAL);
+        p.getInventory().clearContent();
+        level.setDayTime(3000);
+        level.setWeatherParameters(6000, 0, false, false);
+        for (int x = -22; x <= 22; x++) for (int z = -26; z <= 10; z++) {
+            int hill = Math.max(0, (-z - 11) / 2) + Math.max(0, (Math.abs(x) - 12) / 2);
+            for (int y = -2; y < 14; y++) level.setBlock(b.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+            for (int y = -2; y < hill; y++) level.setBlock(b.offset(x, y, z), (y == hill - 1 || y == -1 ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState(), 2);
+            if (hill == 0 && (x * 7 + z * 13 & 7) < 4 && Math.abs(x) + Math.abs(z) > 1) level.setBlock(b.offset(x, 0, z), Blocks.SHORT_GRASS.defaultBlockState(), 2);
+        }
+        for (int y = 0; y < 6; y++) for (int x : new int[] {-7, 6}) level.setBlock(b.offset(x, y, -9), Blocks.OAK_LOG.defaultBlockState(), 2);
+        for (int x = 2; x < 5; x++) level.setBlock(b.offset(x, 0, -8), Blocks.STONE.defaultBlockState(), 2);
+        var piston = Blocks.PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.UP);
+        Object[][] tower = {{piston, Blocks.SLIME_BLOCK}, {piston, piston}, {Blocks.SLIME_BLOCK, piston}, {Blocks.SLIME_BLOCK, Blocks.SLIME_BLOCK}, {Blocks.TNT, null}};
+        for (int y = 0; y < tower.length; y++) for (int i = 0; i < 2; i++) if (tower[y][i] != null)
+            level.setBlock(b.offset(i - 1, y, -4), tower[y][i] instanceof Block k ? k.defaultBlockState() : (net.minecraft.world.level.block.state.BlockState) tower[y][i], 2);
+        level.setBlock(b.offset(3, 0, -3), Blocks.CHEST.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH), 3);
+        if (level.getBlockEntity(b.offset(3, 0, -3)) instanceof net.minecraft.world.Container c) c.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 7));
+        p.teleportTo(level, b.getX() + 0.5, b.getY(), b.getZ() + 0.5, 180f, 5f);
+        base = b;
+    }
+}

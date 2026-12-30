@@ -5,5 +5,11 @@
   "ride_arrive": {"subtitle": "subtitles.botwclimb.ride_arrive", "sounds": ["botwclimb:ride/arrive"]},
   "ride_arrive_rider": {"subtitle": "subtitles.botwclimb.ride_arrive", "sounds": ["botwclimb:ride/arrive_rider"]},
   "ride_land": {"subtitle": "subtitles.botwclimb.ride_land", "sounds": ["botwclimb:ride/down_land"]},
-  "ride_land_rider": {"subtitle": "subtitles.botwclimb.ride_land", "sounds": ["botwclimb:ride/down_land_rider"]}
+  "ride_land_rider": {"subtitle": "subtitles.botwclimb.ride_land", "sounds": ["botwclimb:ride/down_land_rider"]},
+  "ultra_start": {"subtitle": "subtitles.botwclimb.ultra_start", "sounds": ["botwclimb:ultrahand/start"]},
+  "ultra_grab": {"subtitle": "subtitles.botwclimb.ultra_grab", "sounds": ["botwclimb:ultrahand/grab"]},
+  "ultra_hold": {"subtitle": "subtitles.botwclimb.ultra_hold", "sounds": ["botwclimb:ultrahand/hold"]},
+  "ultra_glue": {"subtitle": "subtitles.botwclimb.ultra_glue", "sounds": ["botwclimb:ultrahand/glue"]},
+  "ultra_stick": {"subtitle": "subtitles.botwclimb.ultra_stick", "sounds": ["botwclimb:ultrahand/stick"]},
+  "ultra_drop": {"subtitle": "subtitles.botwclimb.ultra_drop", "sounds": ["botwclimb:ultrahand/drop"]}
 }

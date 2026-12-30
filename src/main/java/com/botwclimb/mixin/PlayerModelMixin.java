@@ -42,5 +42,7 @@ public abstract class PlayerModelMixin {
             ParagliderAnimator.apply((PlayerModel) (Object) this, p.getData(BotwClimb.PARAGLIDER), pt, ageInTicks, netHeadYaw);
         }
         com.botwclimb.client.ascend.TotkRide.pose((PlayerModel) (Object) this, p, pt, hud);
+        //? if <1.21.2
+        com.botwclimb.ultrahand.client.UltraPose.pose((PlayerModel) (Object) this, p, pt);
     }
 }

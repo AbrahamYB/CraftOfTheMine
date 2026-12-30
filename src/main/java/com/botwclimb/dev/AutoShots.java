@@ -42,7 +42,7 @@ public final class AutoShots {
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
-        if (!ON) return;
+        if (!ON || Boolean.getBoolean("botwclimb.ultra")) return; // Ultrahand has its own scene (AutoUltra)
         if (EVERY) {
             com.botwclimb.client.ascend.TotkRide.recordClock += 1f;
             com.botwclimb.client.ascend.TotkRide.recordPartial = 0f;
