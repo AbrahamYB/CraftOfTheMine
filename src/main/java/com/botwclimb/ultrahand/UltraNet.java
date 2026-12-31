@@ -22,7 +22,7 @@ public final class UltraNet {
     /** Client to server: what the player asks for. The server checks all of it again. */
     public static final int START = 0, STOP = 1, GRAB = 2, STEER = 3, ATTACH = 4, CATCH = 5;
 
-    /** {@code pos}: the block to grab. {@code entity}: the animal (or boat, or whatever it is) to catch. {@code dist}: how far out to hold it. {@code turn}, {@code tip}: quarter-of-a-half turns (45 degrees) round the upright and the sideways axis. */
+    /** {@code pos}: the block to grab. {@code entity}: the animal (or boat, or whatever it is) to catch. {@code dist}: how far out to hold it. {@code turn}, {@code tip}: quarter turns so far (0 to 3) round the upright and the sideways axis. */
     public record Ask(int what, BlockPos pos, int entity, float dist, int turn, int tip) implements CustomPacketPayload {
         public static final Type<Ask> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "ultra_ask"));
         public static final StreamCodec<FriendlyByteBuf, Ask> CODEC = StreamCodec.of((b, p) -> {

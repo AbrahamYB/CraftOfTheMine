@@ -14,7 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
-/** Ultrahand's sounds (made by tools/ultra_sounds.py). Each client plays them itself from the phases it is told of. */
+/** Ultrahand's sounds (Minecraft's own recordings, chosen in sounds.json). Each client plays them itself from the phases it is told of. */
 final class UltraSounds {
     private UltraSounds() {}
 
@@ -26,13 +26,17 @@ final class UltraSounds {
         Minecraft.getInstance().getSoundManager().play(new SimpleSoundInstance(sound(name), SoundSource.PLAYERS, volume, pitch, RandomSource.create(), at.x, at.y, at.z));
     }
 
+    /** The ability choice's own small sounds, at no place in the world. */
+    static void ui(String name, float volume) {
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound(name), 1f, volume));
+    }
+
     static void phase(Entity player, UltraClient.Act a) {
         if (player == null) return;
-        if (a.phase == Ultrahand.AIM) play("start", player.getEyePosition(), 0.7f, 1f);
-        else if (a.phase == Ultrahand.HOLD) {
-            play("grab", player.getEyePosition(), 0.8f, 1f);
+        if (a.phase == Ultrahand.AIM) {
+            play("start", player.getEyePosition(), 0.6f, 1f);
             Minecraft.getInstance().getSoundManager().play(new Hum(player, a));
-        }
+        } else if (a.phase == Ultrahand.HOLD) play("grab", player.getEyePosition(), 0.6f, 1f);
     }
 
     static void glue(Vec3 at) {
@@ -40,14 +44,14 @@ final class UltraSounds {
     }
 
     static void stuck(BlockPos pos) {
-        play("stick", Vec3.atCenterOf(pos), 0.9f, 1f);
+        play("stick", Vec3.atCenterOf(pos), 0.8f, 1f);
     }
 
     static void dropped(Entity player) {
-        if (player != null) play("drop", player.getEyePosition(), 0.6f, 1f);
+        if (player != null) play("drop", player.getEyePosition(), 0.5f, 1f);
     }
 
-    /** The quiet hum for as long as something is held. */
+    /** The quiet hum for as long as the hand is out. */
     private static final class Hum extends AbstractTickableSoundInstance {
         private final Entity player;
         private final UltraClient.Act act;
@@ -64,9 +68,9 @@ final class UltraSounds {
 
         @Override
         public void tick() {
-            boolean on = UltraClient.ACTS.get(player.getId()) == act && act.phase == Ultrahand.HOLD;
-            volume += ((on ? 0.28f : 0f) - volume) * 0.2f;
-            if (player.isRemoved() || !on && volume < 0.02f) {
+            boolean on = UltraClient.ACTS.get(player.getId()) == act && act.phase != Ultrahand.PULL;
+            volume += ((on ? 0.3f : 0f) - volume) * 0.15f;
+            if (player.isRemoved() || !on && volume < 0.012f) {
                 stop();
                 return;
             }

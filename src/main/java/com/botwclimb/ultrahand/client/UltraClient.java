@@ -46,6 +46,9 @@ public final class UltraClient {
         BlockState block;
         Vec3 at, atO, mid, midO;
         Quaternionf turn = new Quaternionf(), turnO = new Quaternionf();
+        /** Where the server last said it is. It is drawn on its way there, a step a tick of ours: packets do not come evenly. */
+        Vec3 goal;
+        Quaternionf goalTurn = new Quaternionf();
         BlockPos glue = BlockPos.ZERO, target;
         /** Something alive (or a boat, a cart, an item): aimed at, or held. */
         net.minecraft.world.entity.Entity prey;
@@ -60,13 +63,30 @@ public final class UltraClient {
             return atO.lerp(at, pt);
         }
 
+        void step() {
+            if (at == null) return;
+            boolean pull = phase == Ultrahand.PULL;
+            atO = at;
+            at = at.lerp(goal, pull ? 1 : 0.6);
+            turnO = turn;
+            turn = new Quaternionf(turn).slerp(goalTurn, pull ? 1f : 0.45f);
+            midO = mid;
+            mid = mid.lerp(at, 0.45);
+            if (block == null) return;
+            var e = Minecraft.getInstance().level.getEntity(entity); // not drawn, but it falls from where it is
+            if (e == null) return;
+            e.setPos(at.x, at.y - 0.49, at.z);
+            e.setOldPosAndRot();
+            e.setDeltaMovement(Vec3.ZERO);
+        }
+
         Quaternionf turn(float pt) {
             return new Quaternionf(turnO).slerp(turn, pt);
         }
     }
 
     /** A block that has just been glued on: its burst and the bright seam. */
-    record Stuck(BlockPos pos, Direction side, float since) {}
+    record Stuck(BlockPos pos, Direction side, BlockState state, float since) {}
 
     static final Map<Integer, Act> ACTS = new HashMap<>();
     static final java.util.List<Stuck> STUCK = new java.util.ArrayList<>();
@@ -99,7 +119,7 @@ public final class UltraClient {
         if (p.phase() == Ultrahand.OFF || p.phase() == Ultrahand.STUCK) {
             ACTS.remove(p.player());
             if (p.phase() == Ultrahand.STUCK) {
-                STUCK.add(new Stuck(p.pos(), p.side(), clock));
+                STUCK.add(new Stuck(p.pos(), p.side(), Block.stateById(p.state()), clock));
                 UltraSounds.stuck(p.pos());
             } else if (a != null && a.phase >= Ultrahand.HOLD) {
                 if (p.entity() != 0) LOOSE.put(p.entity(), Block.stateById(p.state()));
@@ -119,9 +139,10 @@ public final class UltraClient {
         if (p.phase() == Ultrahand.HOLD) {
             a.block = p.state() == 0 ? null : Block.stateById(p.state());
             a.prey = a.block == null ? mc.level.getEntity(p.entity()) : null;
-            a.at = a.atO = a.mid = a.midO = a.prey == null ? Vec3.atCenterOf(p.pos()) : a.prey.position().add(0, a.prey.getBbHeight() / 2, 0);
+            a.goal = a.at = a.atO = a.mid = a.midO = a.prey == null ? Vec3.atCenterOf(p.pos()) : a.prey.position().add(0, a.prey.getBbHeight() / 2, 0);
             a.turn = new Quaternionf();
             a.turnO = new Quaternionf();
+            a.goalTurn = new Quaternionf();
             a.side = null;
             if (mc.player != null && p.player() == mc.player.getId()) {
                 dist = Mth.clamp((float) a.at.distanceTo(mc.player.getEyePosition()), Ultrahand.NEAR, Ultrahand.FAR);
@@ -134,12 +155,8 @@ public final class UltraClient {
     public static void onHeld(UltraNet.Held p) {
         Act a = ACTS.get(p.player());
         if (a == null || a.at == null) return;
-        a.atO = a.at;
-        a.at = p.at();
-        a.turnO = a.turn;
-        a.turn = p.turn();
-        a.midO = a.mid;
-        a.mid = a.mid.lerp(a.at, 0.45);
+        a.goal = p.at();
+        a.goalTurn = p.turn();
         if (a.phase != Ultrahand.HOLD) return;
         if (p.side() != null && (a.side == null || !a.glue.equals(p.glue()) || a.side != p.side())) {
             if (a.side == null) a.glueSince = clock;
@@ -181,11 +198,11 @@ public final class UltraClient {
         }
     }
 
-    /** The wheel: nearer and farther, or with the turn key held a turn (with Shift a tip) of 45 degrees. */
+    /** The wheel: nearer and farther, or with the turn key held a turn (with Shift a tip) of a quarter. */
     public static void wheel(int by, boolean turning, boolean tipping) {
         if (!turning) dist = Mth.clamp(dist + 0.6f * by, Ultrahand.NEAR, Ultrahand.FAR);
-        else if (tipping) tip = tip + by & 7;
-        else turn = turn + by & 7;
+        else if (tipping) tip = tip + by & 3;
+        else turn = turn + by & 3;
         ask(UltraNet.STEER, BlockPos.ZERO);
     }
 
@@ -207,6 +224,7 @@ public final class UltraClient {
         }
         if (mc.isPaused()) return;
         clock++;
+        for (Act each : ACTS.values()) each.step();
         LOOSE.keySet().removeIf(id -> mc.level.getEntity(id) == null);
         ACTS.keySet().removeIf(id -> mc.level.getEntity(id) == null);
         STUCK.removeIf(s -> clock - s.since > 70);

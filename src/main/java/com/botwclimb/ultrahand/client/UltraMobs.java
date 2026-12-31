@@ -35,7 +35,7 @@ import java.util.Set;
 
 /**
  * Animals (and boats, carts, items) and Ultrahand: they are washed in the same orange and green as the blocks, and one that is held is drawn where the
- * hand has it, askew. The wash is the entity's own shape, taken down as it is drawn a second time, in one flat colour.
+ * hand has it. The wash is the entity's own shape, taken down as it is drawn a second time, in one flat colour.
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 final class UltraMobs {
@@ -190,7 +190,7 @@ final class UltraMobs {
             float half = event.getEntity().getBbHeight() / 2;
             var ps = event.getPoseStack(); // its own again once this entity is drawn
             ps.translate(0f, half, 0f);
-            ps.mulPose(UltraWorld.swayed(a, event.getPartialTick()));
+            ps.mulPose(a.turn(event.getPartialTick()));
             ps.translate(0f, -half, 0f);
         }
     }

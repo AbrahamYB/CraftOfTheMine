@@ -7,10 +7,8 @@ import com.botwclimb.client.GuiShapes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
@@ -61,7 +59,10 @@ public final class AbilityWheel extends Screen {
     static void tick(Minecraft mc) {
         boolean pressed = false;
         while (UltraClient.KEY.consumeClick()) pressed = true;
-        if (pressed && mc.screen == null) mc.setScreen(new AbilityWheel(Ability.values()));
+        if (pressed && mc.screen == null) {
+            UltraSounds.ui("opened", 0.2f);
+            mc.setScreen(new AbilityWheel(Ability.values()));
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ the screen
@@ -140,7 +141,7 @@ public final class AbilityWheel extends Screen {
                 to = all[i];
             }
         }
-        if (to != picked) sound(1.7f, 0.12f);
+        if (to != picked) UltraSounds.ui("hover", 0.3f);
         picked = to;
     }
 
@@ -177,7 +178,7 @@ public final class AbilityWheel extends Screen {
             return;
         }
         taken = 0;
-        sound(1.2f, 0.25f);
+        UltraSounds.ui("choose", 0.5f);
     }
 
     @Override
@@ -187,10 +188,6 @@ public final class AbilityWheel extends Screen {
             onClose();
             picked.use();
         }
-    }
-
-    private void sound(float pitch, float volume) {
-        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), pitch, volume));
     }
 
     @Override

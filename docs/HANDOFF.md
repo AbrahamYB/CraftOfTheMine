@@ -122,7 +122,7 @@ The server never takes a client claim at face value; every client-to-server payl
   click grabs and glues, left click lets go, wheel moves nearer or farther, R + wheel turns (with Shift tips). It lifts any block that can be broken (beds and doors
   whole), animals, boats, carts and items; not players, bedrock, or blocks with a memory from the machine mods in `MACHINES`. A lifted block is a tagged vanilla
   falling block that the server moves, so it is saved with the world and keeps what is in it; an animal is simply kept in place each tick (`spot`). What glows orange:
-  `versions/1.21.1/resources/data/botwclimb/tags/block/ultrahand.json`. Sounds: `tools/ultra_sounds.py`; icons: `tools/wheel_icons.py`. Test scenes: auto client with
+  `versions/1.21.1/resources/data/botwclimb/tags/block/ultrahand.json`. Sounds: Minecraft's own, by event in `sounds.json` (the user wants no more synthesised sound effects, ever); icons: `tools/wheel_icons.py`. Test scenes: auto client with
   `-Dbotwclimb.ultra=true`, and `-Dbotwclimb.turn=true`, `.wheel=true` or `.mobs=true`. Still open: glued blocks do not move together, animals cannot be glued,
   everyone has it from the start, the other versions.
 

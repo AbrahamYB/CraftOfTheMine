@@ -6,10 +6,13 @@
   "ride_arrive_rider": {"subtitle": "subtitles.botwclimb.ride_arrive", "sounds": ["botwclimb:ride/arrive_rider"]},
   "ride_land": {"subtitle": "subtitles.botwclimb.ride_land", "sounds": ["botwclimb:ride/down_land"]},
   "ride_land_rider": {"subtitle": "subtitles.botwclimb.ride_land", "sounds": ["botwclimb:ride/down_land_rider"]},
-  "ultra_start": {"subtitle": "subtitles.botwclimb.ultra_start", "sounds": ["botwclimb:ultrahand/start"]},
-  "ultra_grab": {"subtitle": "subtitles.botwclimb.ultra_grab", "sounds": ["botwclimb:ultrahand/grab"]},
-  "ultra_hold": {"subtitle": "subtitles.botwclimb.ultra_hold", "sounds": ["botwclimb:ultrahand/hold"]},
-  "ultra_glue": {"subtitle": "subtitles.botwclimb.ultra_glue", "sounds": ["botwclimb:ultrahand/glue"]},
-  "ultra_stick": {"subtitle": "subtitles.botwclimb.ultra_stick", "sounds": ["botwclimb:ultrahand/stick"]},
-  "ultra_drop": {"subtitle": "subtitles.botwclimb.ultra_drop", "sounds": ["botwclimb:ultrahand/drop"]}
+  "ultra_start": {"subtitle": "subtitles.botwclimb.ultra_start", "sounds": [{"name": "minecraft:block.beacon.activate", "type": "event"}]},
+  "ultra_grab": {"subtitle": "subtitles.botwclimb.ultra_grab", "sounds": [{"name": "minecraft:block.beacon.power_select", "type": "event"}]},
+  "ultra_hold": {"subtitle": "subtitles.botwclimb.ultra_hold", "sounds": [{"name": "minecraft:block.beacon.ambient", "type": "event"}]},
+  "ultra_glue": {"subtitle": "subtitles.botwclimb.ultra_glue", "sounds": [{"name": "minecraft:block.honey_block.slide", "type": "event"}]},
+  "ultra_stick": {"subtitle": "subtitles.botwclimb.ultra_stick", "sounds": [{"name": "minecraft:block.end_portal_frame.fill", "type": "event"}]},
+  "ultra_drop": {"subtitle": "subtitles.botwclimb.ultra_drop", "sounds": [{"name": "minecraft:block.beacon.deactivate", "type": "event"}]},
+  "ultra_opened": {"sounds": [{"name": "minecraft:item.spyglass.use", "type": "event"}]},
+  "ultra_hover": {"sounds": [{"name": "minecraft:item.spyglass.stop_using", "type": "event"}]},
+  "ultra_choose": {"sounds": [{"name": "minecraft:ui.button.click", "type": "event"}]}
 }

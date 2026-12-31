@@ -23,6 +23,31 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 public final class AutoUltra {
     private AutoUltra() {}
 
+    /** Which file each of our sounds turns out to be, and whether it is there. */
+    private static void sounds(Minecraft mc) {
+        for (String n : "start grab hold glue stick drop opened hover choose".split(" ")) {
+            var all = mc.getSoundManager().getSoundEvent(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "ultra_" + n));
+            var one = all == null ? null : all.getSound(net.minecraft.util.RandomSource.create());
+            BotwClimb.LOGGER.info("AutoUltra: sound {} is {}, {}", n, one == null ? null : one.getLocation(), one != null && mc.getResourceManager().getResource(one.getPath()).isPresent() ? "there" : "MISSING");
+        }
+    }
+
+    /** Every frame, where the held block is drawn, and where it would be if it jumped to each packet as it came: to measure how evenly it moves. */
+    @SubscribeEvent
+    public static void frame(net.neoforged.neoforge.client.event.RenderFrameEvent.Post event) {
+        UltraClient.Act a = ON && Boolean.getBoolean("botwclimb.motion") ? UltraClient.mine() : null;
+        if (a == null || a.phase != Ultrahand.HOLD || a.goal == null) return;
+        if (a.goal != raw) {
+            rawO = raw == null ? a.goal : raw;
+            raw = a.goal;
+        }
+        float pt = ClientCompat.partialTick(false);
+        Vec3 now = a.at(pt), old = rawO.lerp(raw, pt);
+        System.out.println(String.format(java.util.Locale.ROOT, "MOTION %.4f %.5f %.5f %.5f %.5f %.5f %.5f", UltraClient.now(), now.x, now.y, now.z, old.x, old.y, old.z));
+    }
+
+    private static Vec3 raw, rawO;
+
     private static final boolean ON = Boolean.getBoolean("botwclimb.autotest") && Boolean.getBoolean("botwclimb.ultra");
     private static int wait, t = -1000;
     private static BlockPos base;
@@ -38,6 +63,7 @@ public final class AutoUltra {
             return;
         }
         if (++wait == 60) mc.getSingleplayerServer().execute(AutoUltra::scene);
+        if (wait == 100) sounds(mc);
         if (wait < 160 || base == null) return;
         if (t < -100) t = -10;
         t++;

@@ -193,12 +193,16 @@ public final class UltraWorld {
         float pt = ClientCompat.partialTick(false);
         PoseStack ps = event.getPoseStack();
         Vec3 c = ClientCompat.cameraPos();
-        for (UltraClient.Act a : UltraClient.ACTS.values()) if (a.at != null && a.block != null && a.phase >= Ultrahand.HOLD) block(mc, ps, buffers, a.block, a.at(pt).subtract(c), a.at(pt), swayed(a, pt));
+        for (UltraClient.Act a : UltraClient.ACTS.values()) if (a.at != null && a.block != null && a.phase >= Ultrahand.HOLD) block(mc, ps, buffers, a.block, a.at(pt).subtract(c), a.at(pt), a.turn(pt));
         for (var e : UltraClient.LOOSE.entrySet()) {
             var entity = mc.level.getEntity(e.getKey());
             if (entity == null) continue;
             Vec3 at = entity.getPosition(pt).add(0, 0.49, 0);
             block(mc, ps, buffers, e.getValue(), at.subtract(c), at, new Quaternionf());
+        }
+        for (var s : UltraClient.STUCK) if (UltraClient.now() - s.since() < 4f && mc.level.getBlockState(s.pos()).is(s.state().getBlock())) { // until the world is drawn with it
+            Vec3 at = Vec3.atCenterOf(s.pos());
+            block(mc, ps, buffers, s.state(), at.subtract(c), at, new Quaternionf());
         }
         buffers.endBatch();
     }
@@ -208,23 +212,25 @@ public final class UltraWorld {
         ps.translate(rel.x, rel.y, rel.z);
         ps.mulPose(turn);
         ps.translate(-0.5, -0.5, -0.5);
-        mc.getBlockRenderer().renderSingleBlock(s, ps, buffers, LevelRenderer.getLightColor(mc.level, BlockPos.containing(at.add(0, 0.3, 0))), OverlayTexture.NO_OVERLAY);
+        mc.getBlockRenderer().renderSingleBlock(s, ps, buffers, lightAt(mc, at), OverlayTexture.NO_OVERLAY);
         BlockPos half = Ultrahand.half(s);
         if (half != null && s.getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL) { // a door, a tall plant; a bed is drawn whole
             ps.translate(half.getX(), half.getY(), half.getZ());
-            mc.getBlockRenderer().renderSingleBlock(Ultrahand.otherHalf(s), ps, buffers, LevelRenderer.getLightColor(mc.level, BlockPos.containing(at.add(0, 1, 0))), OverlayTexture.NO_OVERLAY);
+            mc.getBlockRenderer().renderSingleBlock(Ultrahand.otherHalf(s), ps, buffers, lightAt(mc, at.add(0, 0.7, 0)), OverlayTexture.NO_OVERLAY);
         }
         ps.popPose();
     }
 
-    /** The held block's turn as drawn: hanging a little askew and swaying, square again as it is pulled into place. */
-    static Quaternionf swayed(UltraClient.Act a, float pt) {
-        float w = a.phase == Ultrahand.HOLD ? smooth(a.age() / 12f) : 1f - smooth(a.age() / Ultrahand.PULL_TICKS), t = UltraClient.now();
-        Quaternionf q = new Quaternionf().rotateZ(0f);
-        var p = Minecraft.getInstance().player;
-        float yaw = p == null ? 0f : -p.getViewYRot(pt) * Mth.DEG_TO_RAD;
-        q.rotateY(yaw).rotateX(w * (-0.22f + 0.07f * Mth.sin(t * 0.09f))).rotateZ(w * (-0.36f + 0.09f * Mth.sin(t * 0.07f + 1f))).rotateY(-yaw + w * 0.3f);
-        return q.mul(a.turn(pt));
+    /** The light at a point between the blocks: the brightest round it, so it does not go dark as it passes close to a wall. */
+    private static int lightAt(Minecraft mc, Vec3 at) {
+        int sky = 0, lamp = 0;
+        for (int i = -1; i < 6; i++) {
+            Vec3 p = i < 0 ? at : at.add(Vec3.atLowerCornerOf(Direction.from3DDataValue(i).getNormal()).scale(0.55));
+            int l = LevelRenderer.getLightColor(mc.level, BlockPos.containing(p));
+            sky = Math.max(sky, l >> 16 & 0xFFFF);
+            lamp = Math.max(lamp, l & 0xFFFF);
+        }
+        return sky << 16 | lamp;
     }
 
     private static void tints(Minecraft mc, UltraClient.Act a) {
@@ -291,7 +297,7 @@ public final class UltraWorld {
             for (int part = 0; a.block != null && part < (half == null ? 1 : 2); part++) {
                 var shape = (part == 0 ? a.block : Ultrahand.otherHalf(a.block)).getShape(mc.level, in);
                 AABB box = shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds();
-                Matrix4f m = new Matrix4f().translation(rel(at)).rotate(swayed(a, pt)).translate(-0.5f, -0.5f, -0.5f);
+                Matrix4f m = new Matrix4f().translation(rel(at)).rotate(a.turn(pt)).translate(-0.5f, -0.5f, -0.5f);
                 if (part == 1) m.translate(half.getX(), half.getY(), half.getZ());
                 for (Direction d : Direction.values()) {
                     Vector3f n = m.transformDirection(d.step());
@@ -467,6 +473,13 @@ public final class UltraWorld {
         sideways.normalize();
         Vector3f over = new Vector3f(sideways).cross(way).normalize();
         Vector3f mid = new Vector3f(hand).add(bend).mul(0.5f); // the middle hangs behind when the block moves
+        AABB hull = null; // the held block's own box: the strands lie on it and do not go in
+        Quaternionf back = a.turn(pt).conjugate();
+        if (a.block != null) {
+            var shape = a.block.getShape(Minecraft.getInstance().level, BlockPos.containing(a.at(pt)));
+            hull = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(-0.5, -0.5, -0.5).inflate(0.035);
+        }
+        Vector3f leave = new Vector3f(toward).sub(way), leaveIn = back.transform(leave.lengthSquared() < 0.01f ? leave.set(toward) : leave.normalize(), new Vector3f());
         int n = 26;
         for (int s = 0; s < STRANDS; s++) {
             float ph = s * Mth.TWO_PI / STRANDS + hash(s, 2) * 0.8f, own = hash(s, 7), dir = s % 2 == 0 ? 1f : -1f, wide = s < 3 ? Mth.lerp(own, 0.075f, 0.105f) : s == 3 ? 0.055f : 0.04f;
@@ -486,6 +499,10 @@ public final class UltraWorld {
                 Vector3f p = new Vector3f(hand).mul((1f - k) * (1f - k)).add(new Vector3f(mid).mul(2f * k * (1f - k))).add(new Vector3f(end).mul(k * k));
                 p.add(new Vector3f(sideways).mul(cos * spread * (1f + hook * 0.9f))).add(new Vector3f(over).mul(sin * spread * 0.7f));
                 p.sub(new Vector3f(way).mul(0.42f * hook)).add(new Vector3f(toward).mul(0.30f * hook)); // it takes hold of the side that faces the hand
+                if (hull != null) {
+                    Vector3f in = back.transform(new Vector3f(p).sub(end));
+                    if (hull.contains(in.x, in.y, in.z)) p.add(new Vector3f(leave).mul((float) Math.min(out(in.x, leaveIn.x, hull.minX, hull.maxX), Math.min(out(in.y, leaveIn.y, hull.minY, hull.maxY), out(in.z, leaveIn.z, hull.minZ, hull.maxZ)))));
+                }
                 float fade = smooth(k / 0.05f) * smooth((grown - k) / 0.10f + 0.15f), w = wide * (0.35f + 0.65f * Math.abs(Mth.sin(k * 4.2f + ph * 1.7f + t * 0.06f))) * (0.35f + 0.65f * smooth(k / 0.15f)) * (1f - 0.55f * smooth((k - 0.85f) / 0.15f)) + 0.006f;
                 if (s >= 4) { // pointed at both ends
                     float in = (k - part) / share;
@@ -503,6 +520,11 @@ public final class UltraWorld {
                 before = p;
             }
         }
+    }
+
+    /** How far it is along one axis from a point inside to the outside, going {@code by} a step. */
+    private static double out(double at, double by, double min, double max) {
+        return Math.abs(by) < 1e-4 ? Double.MAX_VALUE : ((by > 0 ? max : min) - at) / by;
     }
 
     /** One piece of a strand: a wide soft edge of yellow green, the strand, and a white core. */

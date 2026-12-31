@@ -91,7 +91,9 @@ public final class Ultrahand {
 
     private static final class Act {
         int phase = AIM, age, turn, tip;
-        float dist = 4f, yaw;
+        float dist = 4f;
+        /** How the held thing lies: always square to the world, as it was picked up until the player turns it. */
+        Quaternionf lie = new Quaternionf();
         /** What is held: one of our falling blocks, or an entity as it is. */
         Entity held;
         FallingBlockEntity block;
@@ -165,15 +167,16 @@ public final class Ultrahand {
             case UltraNet.STEER -> {
                 if (a == null || !Float.isFinite(q.dist())) return;
                 a.dist = Mth.clamp(q.dist(), NEAR, FAR);
-                a.turn = q.turn() & 7;
-                a.tip = q.tip() & 7;
+                a.lie = square(new Quaternionf(a.lie).rotateLocalY(quarters(q.turn(), a.turn)).premul(new Quaternionf().rotationAxis(quarters(q.tip(), a.tip), p.getDirection().getCounterClockWise().step()))); // tipped away from the player
+                a.turn = q.turn() & 3;
+                a.tip = q.tip() & 3;
             }
             case UltraNet.ATTACH -> {
                 if (a == null || a.phase != HOLD || a.side == null || a.block == null) return;
                 a.phase = PULL;
                 a.age = 0;
                 a.from = middle(a.block);
-                a.fromTurn = turned(p, a);
+                a.fromTurn = new Quaternionf(a.lie);
                 tell(p, PULL, a.block.getId(), a.block.getBlockState(), a.glue, a.side);
             }
             default -> { }
@@ -250,7 +253,7 @@ public final class Ultrahand {
         a.phase = HOLD;
         a.age = 0;
         a.turn = a.tip = 0;
-        a.yaw = p.getYRot();
+        a.lie = new Quaternionf();
         a.dist = Mth.clamp((float) middle(a.held).distanceTo(p.getEyePosition()), NEAR, FAR);
         tell(p, HOLD, a.held.getId(), s, pos, Direction.UP);
     }
@@ -270,9 +273,9 @@ public final class Ultrahand {
         return e.position().add(0, e instanceof FallingBlockEntity ? 0.49 : e.getBbHeight() / 2, 0);
     }
 
-    /** How the held block is turned: it follows the player round, and has the turns they gave it. */
-    private static Quaternionf turned(ServerPlayer p, Act a) {
-        return new Quaternionf().rotationY((a.yaw - p.getYRot()) * Mth.DEG_TO_RAD).rotateY(a.turn * Mth.HALF_PI * 0.5f).rotateX(a.tip * Mth.HALF_PI * 0.5f);
+    /** The angle from one count of quarter turns to another, the short way round. */
+    private static float quarters(int now, int before) {
+        return ((now - before + 1 & 3) - 1) * Mth.HALF_PI;
     }
 
     @SubscribeEvent
@@ -295,7 +298,7 @@ public final class Ultrahand {
                 a.spot = a.held.position();
                 calm(a.held);
             }
-            Net.toWatchers(p, new UltraNet.Held(p.getId(), middle(a.held), turned(p, a), a.side == null ? BlockPos.ZERO : a.glue, a.side), true);
+            Net.toWatchers(p, new UltraNet.Held(p.getId(), middle(a.held), new Quaternionf(a.lie), a.side == null ? BlockPos.ZERO : a.glue, a.side), true);
         } else if (a.phase == PULL) {
             float k = Math.min(1f, a.age / (float) PULL_TICKS);
             k = k * k * (3f - 2f * k);
@@ -332,6 +335,8 @@ public final class Ultrahand {
         Vec3 c = middle(a.block);
         BlockPos at = BlockPos.containing(c);
         double best = Double.MAX_VALUE;
+        BlockPos was = a.side == null ? null : a.glue;
+        Direction wasSide = a.side;
         a.side = null;
         for (BlockPos base : BlockPos.betweenClosed(at.offset(-3, -3, -3), at.offset(3, 3, 3))) {
             BlockState b = p.level().getBlockState(base);
@@ -340,6 +345,7 @@ public final class Ultrahand {
             for (Direction d : Direction.values()) {
                 BlockPos cell = base.relative(d);
                 double away = Vec3.atCenterOf(cell).distanceToSqr(c);
+                if (d == wasSide && cell.equals(was)) away *= 0.7; // it does not flicker between two places that are as near
                 if (away >= best || away >= reach * reach || !fits(p.serverLevel(), cell, a.block.getBlockState(), a.block)) continue;
                 best = away;
                 a.glue = cell.immutable();
