@@ -72,9 +72,14 @@ public final class TotkRibbons {
         } else type.draw(mesh);
     }
 
+    /** Whether Iris is drawing with a shader pack now. */
+    public static boolean shaders() {
+        return Iris.on("isShaderPackInUse");
+    }
+
     /** With a shader pack on, keeps a rider's effects for {@link #draw} and says so; without one they are drawn with the player as ever. */
     static boolean later(int player, Runnable effects) {
-        if (!Iris.on("isShaderPackInUse")) return false;
+        if (!shaders()) return false;
         if (!Iris.on("isRenderingShadowPass")) LATER.put(player, effects); // light casts no shadow
         return true;
     }

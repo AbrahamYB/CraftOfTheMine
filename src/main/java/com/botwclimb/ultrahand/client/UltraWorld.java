@@ -85,7 +85,11 @@ public final class UltraWorld {
     @SubscribeEvent
     public static void onStage(RenderLevelStageEvent event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || UltraClient.ACTS.isEmpty() && UltraClient.LOOSE.isEmpty() && UltraClient.STUCK.isEmpty()) return;
+        if (mc.level == null || UltraClient.ACTS.isEmpty() && UltraClient.LOOSE.isEmpty() && UltraClient.STUCK.isEmpty()) {
+            UltraShape.forget();
+            LET_GO.clear();
+            return;
+        }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) held(mc, event);
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
         cam = ClientCompat.cameraPos();
@@ -99,7 +103,7 @@ public final class UltraWorld {
         float pt = ClientCompat.partialTick(false);
         UltraClient.Act mine = UltraClient.mine();
         if (mine != null && mine.phase != Ultrahand.PULL) tints(mc, mine);
-        for (var e : UltraClient.ACTS.entrySet()) act(mc, e.getValue(), UltraPose.LIMBS.get(e.getKey()), pt);
+        for (var e : UltraClient.ACTS.entrySet()) act(mc, e.getValue(), e.getValue() == mine && mc.options.getCameraType().isFirstPerson() ? null : UltraPose.LIMBS.get(e.getKey()), event.getProjectionMatrix(), pt);
         for (var s : UltraClient.STUCK) stuck(mc, s);
         UltraMobs.collect(mc, mine, cam, pt);
         UltraMobs.prepare();
@@ -136,6 +140,7 @@ public final class UltraWorld {
         RenderSystem.restoreProjectionMatrix();
         view.popMatrix();
         RenderSystem.applyModelViewMatrix();
+        lateGlove();
     }
 
     private static void flush(BufferBuilder b) {
@@ -193,30 +198,43 @@ public final class UltraWorld {
         float pt = ClientCompat.partialTick(false);
         PoseStack ps = event.getPoseStack();
         Vec3 c = ClientCompat.cameraPos();
-        for (UltraClient.Act a : UltraClient.ACTS.values()) if (a.at != null && a.block != null && a.phase >= Ultrahand.HOLD) block(mc, ps, buffers, a.block, a.at(pt).subtract(c), a.at(pt), a.turn(pt));
+        for (UltraClient.Act a : UltraClient.ACTS.values()) if (a.at != null && a.block != null && a.phase >= Ultrahand.HOLD) block(mc, ps, buffers, a.block, a.at(pt).subtract(c), a.at(pt), a.turn(pt), round(a));
+        LET_GO.keySet().retainAll(UltraClient.LOOSE.keySet());
         for (var e : UltraClient.LOOSE.entrySet()) {
             var entity = mc.level.getEntity(e.getKey());
             if (entity == null) continue;
             Vec3 at = entity.getPosition(pt).add(0, 0.49, 0);
-            block(mc, ps, buffers, e.getValue(), at.subtract(c), at, new Quaternionf());
+            float now = UltraClient.now(), since = LET_GO.computeIfAbsent(e.getKey(), id -> now);
+            block(mc, ps, buffers, e.getValue(), at.subtract(c), at, new Quaternionf(), 1f - smooth((now - since) / 5f));
         }
         for (var s : UltraClient.STUCK) if (UltraClient.now() - s.since() < 4f && mc.level.getBlockState(s.pos()).is(s.state().getBlock())) { // until the world is drawn with it
             Vec3 at = Vec3.atCenterOf(s.pos());
-            block(mc, ps, buffers, s.state(), at.subtract(c), at, new Quaternionf());
+            block(mc, ps, buffers, s.state(), at.subtract(c), at, new Quaternionf(), 0f);
         }
         buffers.endBatch();
     }
 
-    private static void block(Minecraft mc, PoseStack ps, net.minecraft.client.renderer.MultiBufferSource buffers, BlockState s, Vec3 rel, Vec3 at, Quaternionf turn) {
+    /** When each falling block was let go: it is square again soon after. */
+    private static final java.util.Map<Integer, Float> LET_GO = new java.util.HashMap<>();
+
+    /** How round a held block is: it becomes so as it is taken, and is square again as it reaches its place. */
+    private static float round(UltraClient.Act a) {
+        return a.phase == Ultrahand.HOLD ? smooth(a.age() / 5f) : 1f - smooth(a.age() / (Ultrahand.PULL_TICKS - 1.5f));
+    }
+
+    private static void block(Minecraft mc, PoseStack ps, net.minecraft.client.renderer.MultiBufferSource buffers, BlockState s, Vec3 rel, Vec3 at, Quaternionf turn, float round) {
         ps.pushPose();
         ps.translate(rel.x, rel.y, rel.z);
         ps.mulPose(turn);
         ps.translate(-0.5, -0.5, -0.5);
-        mc.getBlockRenderer().renderSingleBlock(s, ps, buffers, lightAt(mc, at), OverlayTexture.NO_OVERLAY);
         BlockPos half = Ultrahand.half(s);
-        if (half != null && s.getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL) { // a door, a tall plant; a bed is drawn whole
-            ps.translate(half.getX(), half.getY(), half.getZ());
-            mc.getBlockRenderer().renderSingleBlock(Ultrahand.otherHalf(s), ps, buffers, lightAt(mc, at.add(0, 0.7, 0)), OverlayTexture.NO_OVERLAY);
+        int light = lightAt(mc, half != null && half.getY() > 0 ? at.add(0, 0.7, 0) : at);
+        if (!UltraShape.draw(mc, s, ps, buffers, round, light)) {
+            mc.getBlockRenderer().renderSingleBlock(s, ps, buffers, light, OverlayTexture.NO_OVERLAY);
+            if (half != null && s.getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL) { // a door, a tall plant; a bed is drawn whole
+                ps.translate(half.getX(), half.getY(), half.getZ());
+                mc.getBlockRenderer().renderSingleBlock(Ultrahand.otherHalf(s), ps, buffers, light, OverlayTexture.NO_OVERLAY);
+            }
         }
         ps.popPose();
     }
@@ -236,21 +254,63 @@ public final class UltraWorld {
     private static void tints(Minecraft mc, UltraClient.Act a) {
         float in = smooth((UltraClient.now() - a.started) / 3f) * 0.42f;
         for (BlockPos p : movable) if (!p.equals(a.target) && Ultrahand.movable(mc.level.getBlockState(p), mc.level, p)) tint(mc, p, ORANGE, in);
-        if (a.target == null) return;
-        tint(mc, a.target, GREEN, in * 1.35f);
-        BlockPos half = Ultrahand.half(mc.level.getBlockState(a.target));
-        if (half != null) tint(mc, a.target.offset(half), GREEN, in * 1.35f);
+        if (a.target != null) tint(mc, a.target, GREEN, in * 1.35f);
     }
 
+    /** The colour on a block of the world: a plate with round corners on each side that can be seen. The block under it stays as the world draws it. */
     private static void tint(Minecraft mc, BlockPos p, int rgb, float alpha) {
-        var shape = mc.level.getBlockState(p).getShape(mc.level, p);
+        BlockState s = mc.level.getBlockState(p);
+        BlockPos half = Ultrahand.half(s);
+        if (half != null && rgb == ORANGE && half.getX() + half.getY() + half.getZ() < 0 && mc.level.getBlockState(p.offset(half)).is(s.getBlock())) return; // its other half has both
+        var shape = s.getShape(mc.level, p);
         if (shape.isEmpty()) return;
-        AABB box = shape.bounds();
+        AABB box = UltraShape.box(mc, s, p).inflate(0.002);
+        boolean full = net.minecraft.world.level.block.Block.isShapeFullBlock(shape);
+        double x = p.getX() - cam.x, y = p.getY() - cam.y, z = p.getZ() - cam.z, far = x * x + y * y + z * z;
+        int steps = rgb == GREEN || far < 64 ? 5 : far < 196 ? 2 : 1;
         for (Direction d : Direction.values()) {
+            Direction.Axis axis = d.getAxis();
+            double plane = (d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? box.max(axis) : box.min(axis)) + axis.choose(x, y, z);
+            if (plane * d.getAxisDirection().getStep() > 0) continue; // it looks away
             BlockPos n = p.relative(d);
-            if (net.minecraft.world.level.block.Block.isShapeFullBlock(shape) && mc.level.getBlockState(n).isSolidRender(mc.level, n)) continue;
-            float shade = d == Direction.DOWN ? 0.7f : d == Direction.UP ? 1f : d.getAxis() == Direction.Axis.Z ? 0.92f : 0.82f;
-            face(blend, new Matrix4f().translation((float) (p.getX() - cam.x), (float) (p.getY() - cam.y), (float) (p.getZ() - cam.z)), box.inflate(0.002), d, mix(0, rgb, shade), alpha);
+            if (full && mc.level.getBlockState(n).isSolidRender(mc.level, n)) continue;
+            float shade = d == Direction.DOWN ? 0.7f : d == Direction.UP ? 1f : axis == Direction.Axis.Z ? 0.92f : 0.82f;
+            plate(axis, plane, box, x, y, z, steps, mix(0, rgb, shade), alpha);
+        }
+    }
+
+    /** A side of a box with its corners cut round, in slices. */
+    private static void plate(Direction.Axis axis, double plane, AABB box, double x, double y, double z, int steps, int rgb, float a) {
+        Direction.Axis i = axis == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X, j = axis == Direction.Axis.Y ? Direction.Axis.Z : Direction.Axis.Y;
+        double i0 = box.min(i) + i.choose(x, y, z), i1 = box.max(i) + i.choose(x, y, z), j0 = box.min(j) + j.choose(x, y, z), j1 = box.max(j) + j.choose(x, y, z);
+        float r = i1 - i0 < 0.5 || j1 - j0 < 0.5 ? 0f : UltraShape.ROUND; // a thin side stays as it is
+        if (r == 0f) {
+            slice(axis, plane, i0, i1, j0, i0, i1, j1, rgb, a);
+            return;
+        }
+        float under = a * 0.5f; // the block's own corners stay in the world: with less colour they step back, with none they would stand out
+        slice(axis, plane, i0, i1, j0, i0, i1, j1, rgb, under);
+        a = 1f - (1f - a) / (1f - under);
+        double in = r, up = 0;
+        for (int k = 1; k <= steps; k++) {
+            float t = Mth.HALF_PI * k / steps;
+            double in2 = r * (1 - Mth.sin(t)), up2 = r * (1 - Mth.cos(t));
+            slice(axis, plane, i0 + in, i1 - in, j0 + up, i0 + in2, i1 - in2, j0 + up2, rgb, a);
+            slice(axis, plane, i0 + in, i1 - in, j1 - up, i0 + in2, i1 - in2, j1 - up2, rgb, a);
+            in = in2;
+            up = up2;
+        }
+        slice(axis, plane, i0, i1, j0 + r, i0, i1, j1 - r, rgb, a);
+    }
+
+    private static void slice(Direction.Axis axis, double plane, double a0, double a1, double aj, double b0, double b1, double bj, int rgb, float a) {
+        for (int k = 0; k < 4; k++) {
+            double i = k == 0 ? a0 : k == 1 ? a1 : k == 2 ? b1 : b0, j = k < 2 ? aj : bj;
+            switch (axis) {
+                case X -> v(blend, plane, j, i, rgb, a);
+                case Y -> v(blend, i, plane, j, rgb, a);
+                case Z -> v(blend, i, j, plane, rgb, a);
+            }
         }
     }
 
@@ -272,12 +332,21 @@ public final class UltraWorld {
 
     // ---- one player's hand
 
-    private static void act(Minecraft mc, UltraClient.Act a, UltraPose.Limbs l, float pt) {
+    /** {@code l} null: the player's body is not drawn. Their own eyes then see the light come from the hand at the edge of the view. */
+    private static void act(Minecraft mc, UltraClient.Act a, UltraPose.Limbs l, Matrix4f projection, float pt) {
         float age = a.age();
+        if (l == null && a == UltraClient.mine()) {
+            float wide = 1f / projection.m11(); // the hand is drawn with a view of 70 degrees, whatever the world has
+            Vector3f hand = new Vector3f(toward).mul(-1.1f).add(new Vector3f(right).mul(0.96f * wide)).add(new Vector3f(up).mul(-0.47f * wide));
+            float held = a.phase == Ultrahand.AIM ? 0f : smooth(age / 3f);
+            if (held < 1f) ground(mc, hand, smooth((UltraClient.now() - a.started) / 3f) * (1f - held));
+            if (a.phase == Ultrahand.HOLD && a.at != null) beam(a, hand, new Vector3f(hand).normalize().add(new Vector3f(up).mul(0.12f)).normalize(), pt, age); // straight away from the eye: the turns round the arm stay behind the hand
+        }
         if (l != null) {
             Matrix4f shift = new Matrix4f().translation((float) (l.camera().x - cam.x), (float) (l.camera().y - cam.y), (float) (l.camera().z - cam.z));
             float out = a.phase == Ultrahand.PULL ? 1f - smooth(age / 5f) : smooth((UltraClient.now() - a.started) / 3f), held = a.phase == Ultrahand.AIM ? 0f : smooth(age / 3f);
             arm(new Matrix4f(shift).mul(l.arm()), new Matrix4f(shift).mul(l.hand()), l.slim(), out, held);
+            air(new Matrix4f(shift).mul(l.hand()), l.slim(), out, held);
             Vector3f hand = new Matrix4f(shift).mul(l.hand()).transformPosition(new Vector3f(l.slim() ? -0.5f / 16f : -1f / 16f, 6f / 16f, 0f));
             if (held < 1f) {
                 ground(mc, hand, out * (1f - held));
@@ -293,16 +362,12 @@ public final class UltraWorld {
         if (a.at == null) return;
         if (a.phase == Ultrahand.HOLD) {
             Vec3 at = a.at(pt);
-            BlockPos in = BlockPos.containing(at), half = a.block == null ? null : Ultrahand.half(a.block);
-            for (int part = 0; a.block != null && part < (half == null ? 1 : 2); part++) {
-                var shape = (part == 0 ? a.block : Ultrahand.otherHalf(a.block)).getShape(mc.level, in);
-                AABB box = shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds();
+            if (a.block != null) {
                 Matrix4f m = new Matrix4f().translation(rel(at)).rotate(a.turn(pt)).translate(-0.5f, -0.5f, -0.5f);
-                if (part == 1) m.translate(half.getX(), half.getY(), half.getZ());
-                for (Direction d : Direction.values()) {
-                    Vector3f n = m.transformDirection(d.step());
-                    face(blend, m, box.inflate(0.004), d, mix(0, GREEN, 0.86f + 0.14f * n.y), 0.55f);
-                }
+                UltraShape.shell(UltraShape.box(mc, a.block, BlockPos.containing(at)).inflate(0.004), round(a), (p0, p1, p2, p3, n) -> {
+                    float y = m.transformDirection(new Vector3f(n)).y;
+                    quad(blend, m.transformPosition(new Vector3f(p0)), m.transformPosition(new Vector3f(p1)), m.transformPosition(new Vector3f(p2)), m.transformPosition(new Vector3f(p3)), mix(0, GREEN, 0.86f + 0.14f * y), 0.55f);
+                });
             }
             burst(rel(at), age);
         }
@@ -353,7 +418,85 @@ public final class UltraWorld {
         float[][] end = {{x0 - e, -2f - e}, {x0 + w + e, -2f - e}, {x0 + w + e, 2f + e}, {x0 - e, 2f + e}};
         for (int k = 0; k < 4; k++) q[k] = lower.transformPosition(new Vector3f(end[k][0] / 16f, 6.36f / 16f, end[k][1] / 16f));
         quad(blend, q[0], q[1], q[2], q[3], mix(0x8CFFAA, CORE, held), out);
-        for (int i = 3; i > 0; i--) dot(light, lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, 2.5f / 16f, 0f)), 0.13f * i, mix(0x3CFF6E, GREEN, held), 0.09f * out * (1f - 0.35f * held)); // the air round it
+    }
+
+    private static final ByteBufferBuilder GLOVE = new ByteBufferBuilder(1 << 15), GLOVE_LIGHT = new ByteBufferBuilder(1 << 15);
+
+    /** The player's own hand, seen with their own eyes: the same light on it. It goes round the arm and hides it, so it is drawn first. */
+    @SubscribeEvent
+    public static void onHand(net.neoforged.neoforge.client.event.RenderArmEvent event) {
+        UltraClient.Act a = UltraClient.mine();
+        if (a == null || event.getArm() != net.minecraft.world.entity.HumanoidArm.RIGHT) return;
+        if (!(Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(event.getPlayer()) instanceof net.minecraft.client.renderer.entity.player.PlayerRenderer r)) return;
+        boolean slim = event.getPlayer().getSkin().model() == net.minecraft.client.resources.PlayerSkin.Model.SLIM;
+        var part = r.getModel().rightArm;
+        PoseStack ps = event.getPoseStack();
+        ps.pushPose();
+        ps.translate(part.getInitialPose().x / 16f, part.getInitialPose().y / 16f, part.getInitialPose().z / 16f);
+        ps.mulPose(new Quaternionf().rotationZ(0.1f)); // as vanilla holds it there
+        Matrix4f upper = new Matrix4f(ps.last().pose());
+        ps.popPose();
+        if (com.botwclimb.client.ascend.TotkRibbons.shaders()) { // the pack would paint it over: it is drawn on the finished picture instead
+            glove = new Glove(upper, new Matrix4f(RenderSystem.getModelViewMatrix()), new Matrix4f(RenderSystem.getProjectionMatrix()), slim);
+            return;
+        }
+        glove(a, upper, slim);
+    }
+
+    /** The first-person hand of this frame, and how it was seen. */
+    private record Glove(Matrix4f upper, Matrix4f view, Matrix4f projection, boolean slim) {}
+
+    private static Glove glove;
+
+    /** On the finished picture: before anything in the world, as the hand is. */
+    private static void lateGlove() {
+        Glove g = glove;
+        glove = null;
+        UltraClient.Act a = UltraClient.mine();
+        if (g == null || a == null) return;
+        var view = RenderSystem.getModelViewStack();
+        view.pushMatrix();
+        view.set(g.view);
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.backupProjectionMatrix();
+        RenderSystem.setProjectionMatrix(g.projection, VertexSorting.DISTANCE_TO_ORIGIN);
+        org.lwjgl.opengl.GL11.glDepthRange(0, 0.02);
+        glove(a, g.upper, g.slim);
+        org.lwjgl.opengl.GL11.glDepthRange(0, 1);
+        RenderSystem.restoreProjectionMatrix();
+        view.popMatrix();
+        RenderSystem.applyModelViewMatrix();
+    }
+
+    private static void glove(UltraClient.Act a, Matrix4f upper, boolean slim) {
+        BufferBuilder blendWas = blend, lightWas = light;
+        blend = new BufferBuilder(GLOVE, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        light = new BufferBuilder(GLOVE_LIGHT, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        float out = a.phase == Ultrahand.PULL ? 1f - smooth(a.age() / 5f) : smooth((UltraClient.now() - a.started) / 3f);
+        arm(upper, new Matrix4f(upper).translate(0f, 0.25f, 0f), slim, out, a.phase == Ultrahand.AIM ? 0f : smooth(a.age() / 3f));
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(515);
+        RenderSystem.depthMask(out > 0.99f);
+        RenderSystem.disableCull();
+        flush(blend);
+        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+        flush(light);
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
+        blend = blendWas;
+        light = lightWas;
+    }
+
+    /** The air round the fist. */
+    private static void air(Matrix4f lower, boolean slim, float out, float held) {
+        float x0 = slim ? -2f : -3f;
+        int w = slim ? 3 : 4;
+        for (int i = 3; i > 0; i--) dot(light, lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, 2.5f / 16f, 0f)), 0.13f * i, mix(0x3CFF6E, GREEN, held), 0.09f * out * (1f - 0.35f * held));
     }
 
     /** The hand's light on a box of the body (model pixels), fading with the distance from the hand. */

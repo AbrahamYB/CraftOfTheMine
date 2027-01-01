@@ -76,6 +76,10 @@ public final class AutoUltra {
             herd(mc);
             return;
         }
+        if (Boolean.getBoolean("botwclimb.round")) {
+            round(mc);
+            return;
+        }
         if (Boolean.getBoolean("botwclimb.view")) {
             view(mc);
             return;
@@ -139,6 +143,38 @@ public final class AutoUltra {
         }
     }
 
+    /** Blocks of every kind aimed at and lifted, one after the other, near the camera: their round corners. */
+    private static void round(Minecraft mc) {
+        var kinds = java.util.List.of(Blocks.GRASS_BLOCK, Blocks.OAK_PLANKS, Blocks.OAK_STAIRS, Blocks.REPEATER, Blocks.REDSTONE_LAMP, Blocks.CHEST, Blocks.RED_BED, Blocks.OAK_DOOR, Blocks.HOPPER);
+        int k = t % 46, i = t / 46;
+        if (t < 0 || i >= kinds.size()) {
+            if (i >= kinds.size()) mc.stop();
+            return;
+        }
+        var p = mc.player;
+        BlockPos at = base.offset(2, 0, -2);
+        if (t == 0) com.botwclimb.client.ClientConfig.set(com.botwclimb.client.ClientConfig.ultrahandCameraValue(), false);
+        if (t == 0) mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+        if (k == 0) mc.getSingleplayerServer().execute(() -> {
+            ServerLevel level = mc.getSingleplayerServer().overworld();
+            level.getEntities(net.minecraft.world.entity.EntityType.FALLING_BLOCK, e -> true).forEach(net.minecraft.world.entity.Entity::discard);
+            for (int x = -2; x < 6; x++) for (int y = 0; y < 5; y++) for (int z = -6; z < 1; z++) level.setBlock(base.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2 | 16);
+            var s = kinds.get(i).defaultBlockState();
+            level.setBlock(at, s, 2 | 16);
+            if (Ultrahand.half(s) != null) level.setBlock(at.offset(Ultrahand.half(s)), Ultrahand.otherHalf(s), 2 | 16);
+        });
+        if (k == 3) UltraClient.toggle();
+        if (k < 13) aim(p, at.getCenter().add(0, kinds.get(i) == Blocks.REPEATER ? -0.42 : -0.1, 0), 0.6f);
+        if (k == 13) UltraClient.press();
+        if (k > 13) {
+            look(p, base.getCenter().add(1.6, 0.4, -2.2), 0.3f);
+            UltraClient.hold(2.6f);
+        }
+        if (k == 22) UltraClient.wheel(1, true, i % 2 == 1);
+        if (k == 12 || k == 38) ClientCompat.screenshot(mc.gameDirectory, String.format("r_%03d.png", t));
+        if (k == 40) UltraClient.toggle();
+    }
+
     /** The camera from first person out and back, in one move; a drag with the turn key; and with the setting off, no camera at all. */
     private static void view(Minecraft mc) {
         var p = mc.player;
@@ -146,7 +182,7 @@ public final class AutoUltra {
         Vec3 chest = Vec3.atCenterOf(base.offset(3, 0, -3));
         int k = t >= 100 ? t - 100 : t;
         if (t == 95) com.botwclimb.client.ClientConfig.set(com.botwclimb.client.ClientConfig.ultrahandCameraValue(), false);
-        if (k < 26) aim(p, chest, 0.4f);
+        if (k < 26) aim(p, t < 95 ? chest : base.getCenter().add(-1, 1, -4), 0.4f);
         if (k == 0) UltraClient.toggle();
         if (k == 26) UltraClient.press();
         if (k > 30 && k < 60) look(p, base.getCenter().add(3, 3.5, -5), 0.12f);
