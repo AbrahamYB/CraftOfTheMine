@@ -40,8 +40,11 @@ public class BotwConfigScreen extends Screen {
 
     /** The whole menu, top to bottom. */
     private void buildRows() {
-        rows.add(new Heading("glider"));
+        rows.add(new Heading("camera"));
         rows.add(new Toggle("glider_camera", ClientConfig.gliderCameraValue()));
+        rows.add(new Toggle("ascend_camera", ClientConfig.ascendCameraValue()));
+        //? if <1.21.2
+        rows.add(new Toggle("ultrahand_camera", ClientConfig.ultrahandCameraValue()));
     }
 
     // ---- layout: everything hangs off the panel's top-left, nothing is placed by eye

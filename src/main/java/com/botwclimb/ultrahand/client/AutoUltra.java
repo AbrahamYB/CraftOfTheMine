@@ -72,6 +72,10 @@ public final class AutoUltra {
             wheel(mc);
             return;
         }
+        if (Boolean.getBoolean("botwclimb.view")) {
+            view(mc);
+            return;
+        }
         if (Boolean.getBoolean("botwclimb.mobs")) {
             mobs(mc);
             return;
@@ -129,6 +133,26 @@ public final class AutoUltra {
             BotwClimb.LOGGER.info("AutoUltra: after the choice the screen is {} and the hand is {}", mc.screen, UltraClient.mine() == null ? "away" : "out");
             mc.stop();
         }
+    }
+
+    /** The camera from first person out and back, in one move; a drag with the turn key; and with the setting off, no camera at all. */
+    private static void view(Minecraft mc) {
+        var p = mc.player;
+        if (t == -9) mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+        Vec3 chest = Vec3.atCenterOf(base.offset(3, 0, -3));
+        int k = t >= 100 ? t - 100 : t;
+        if (t == 95) com.botwclimb.client.ClientConfig.set(com.botwclimb.client.ClientConfig.ultrahandCameraValue(), false);
+        if (k < 26) aim(p, chest, 0.4f);
+        if (k == 0) UltraClient.toggle();
+        if (k == 26) UltraClient.press();
+        if (k > 30 && k < 60) look(p, base.getCenter().add(3, 3.5, -5), 0.12f);
+        if (k == 44) UltraClient.drag(100, 0); // a quarter to the right
+        if (k == 70) UltraClient.toggle();
+        if (t >= 0 && k < 90) BotwClimb.LOGGER.info("AutoUltra: view {} {} out {} away {} up {} lie {}", t, mc.options.getCameraType(), String.format("%.2f", ClientCompat.cameraPos().distanceTo(p.getEyePosition())),
+                UltraClient.mine() == null, String.format("%.2f", com.botwclimb.client.ClimbCamera.overShoulder(1f)), UltraClient.mine() == null ? null : UltraClient.mine().goalTurn);
+        if (t >= 0 && (k % 10 == 4 || k > 69 && k < 78)) ClientCompat.screenshot(mc.gameDirectory, String.format("v_%03d.png", t));
+        if (t == 80) BotwClimb.LOGGER.info("AutoUltra: the chest let go of: {}", BlockPos.betweenClosedStream(base.offset(-8, -1, -14), base.offset(12, 6, 6)).map(b -> mc.level.getBlockState(b)).filter(b -> b.is(Blocks.CHEST)).toList());
+        if (t == 195) mc.stop();
     }
 
     private static int cow;

@@ -193,6 +193,30 @@ public class UltraTests {
         });
     }
 
+    /** Turned a quarter in the air and let go, it comes down as it was turned. */
+    @GameTest(batch = "ultrahand", template = "empty", timeoutTicks = 120)
+    public static void ultrahandDropsItAsTurned(GameTestHelper h) {
+        ServerPlayer p = player(h, GameType.SURVIVAL);
+        BlockPos from = new BlockPos(4, 1, 5);
+        h.setBlock(from, Blocks.DISPENSER.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.NORTH));
+        ask(p, UltraNet.START, BlockPos.ZERO, 4);
+        ask(p, UltraNet.GRAB, h.absolutePos(from), 4);
+        Ultrahand.ask(p, new UltraNet.Ask(UltraNet.STEER, BlockPos.ZERO, 0, 4, 1, 0));
+        run(h, p, 1, 30);
+        h.runAtTickTime(30, () -> ask(p, UltraNet.STOP, BlockPos.ZERO, 4));
+        h.runAtTickTime(80, () -> {
+            int found = 0;
+            for (BlockPos at : BlockPos.betweenClosed(h.absolutePos(BlockPos.ZERO), h.absolutePos(new BlockPos(8, 8, 8)))) {
+                var s = h.getLevel().getBlockState(at);
+                if (!s.is(Blocks.DISPENSER)) continue;
+                found++;
+                if (s.getValue(BlockStateProperties.FACING) != Direction.WEST && s.getValue(BlockStateProperties.FACING) != Direction.EAST) h.fail("it came down facing " + s.getValue(BlockStateProperties.FACING));
+            }
+            if (found != 1) h.fail("dispensers: " + found);
+            done(h, p);
+        });
+    }
+
     /** Turned a quarter, a piston that faced north faces another way; the 24 ways are all kept as they are. */
     @GameTest(batch = "ultrahand", template = "empty")
     public static void ultrahandTurns(GameTestHelper h) {

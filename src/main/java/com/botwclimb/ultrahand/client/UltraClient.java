@@ -119,6 +119,7 @@ public final class UltraClient {
         if (p.phase() == Ultrahand.OFF || p.phase() == Ultrahand.STUCK) {
             ACTS.remove(p.player());
             if (p.phase() == Ultrahand.STUCK) {
+                if (mc.player != null && p.player() == mc.player.getId()) stuck = clock;
                 STUCK.add(new Stuck(p.pos(), p.side(), Block.stateById(p.state()), clock));
                 UltraSounds.stuck(p.pos());
             } else if (a != null && a.phase >= Ultrahand.HOLD) {
@@ -128,7 +129,6 @@ public final class UltraClient {
             if (a != null) UltraPose.leave(p.player(), a);
             return;
         }
-        if (mc.player != null && p.player() == mc.player.getId()) glued = p.phase() == Ultrahand.PULL;
         if (a == null) {
             ACTS.put(p.player(), a = new Act());
             a.started = clock;
@@ -230,13 +230,8 @@ public final class UltraClient {
         STUCK.removeIf(s -> clock - s.since > 70);
         AbilityWheel.tick(mc);
         Act a = mine();
-        if (a != null) lastUsed = clock;
-        boolean view = a != null || clock - lastUsed < LINGER; // the view stays to see it stick
-        ClimbCamera.shoulder = view;
-        shoulderO = shoulder;
-        liftO = lift;
-        shoulder += ((view ? 1f : 0f) - shoulder) * 0.25f;
-        lift += ((a != null && a.phase >= Ultrahand.HOLD || a == null && view && glued ? 1f : 0f) - lift) * 0.16f;
+        ClimbCamera.shoulder = a != null || clock - stuck < LINGER; // the view stays a moment to see it stick
+        turning(mc, a);
         if (a == null) return;
         for (KeyMapping slot : mc.options.keyHotbarSlots) while (slot.consumeClick()) { /* the hands are busy, and the turn key may be one of these */ }
         while (mc.options.keyAttack.consumeClick()) if (mc.screen == null) ask(UltraNet.STOP, BlockPos.ZERO);
@@ -272,40 +267,84 @@ public final class UltraClient {
         if (mine() != null) event.setCanceled(true);
     }
 
-    @SubscribeEvent
+    /** Before other mods that use the wheel. Fine wheels and touchpads send parts of a notch: they are added up. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onWheel(InputEvent.MouseScrollingEvent event) {
         Act a = mine();
         if (a == null || a.phase != Ultrahand.HOLD || event.getScrollDeltaY() == 0) return;
-        wheel(event.getScrollDeltaY() > 0 ? 1 : -1, TURN.isDown(), ClientCompat.shiftDown());
         event.setCanceled(true);
+        double by = event.getScrollDeltaY();
+        notches = notches * by < 0 ? by : notches + by;
+        int whole = (int) notches;
+        if (whole == 0) return;
+        notches -= whole;
+        used = true;
+        wheel(Mth.clamp(whole, -1, 1), held(TURN), ClientCompat.shiftDown());
+    }
+
+    // ---- turning with the key: a tap is a quarter turn; held, the mouse turns it (left and right) and tips it (up and down), and the view stands still
+
+    /** How far the mouse goes for a quarter turn, in pixels of the screen. */
+    private static final double DRAG = 90;
+    private static double notches, dragX, dragY, lastX, lastY;
+    private static boolean turns, used;
+
+    /** Whether a key is down, asked of the keyboard itself: another binding on the same key, or on it with Shift, takes it away from the mapping. */
+    private static boolean held(KeyMapping key) {
+        if (key.isDown()) return true;
+        var k = key.getKey();
+        return Minecraft.getInstance().screen == null && k.getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM && k.getValue() >= 0
+                && com.mojang.blaze3d.platform.InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), k.getValue());
+    }
+
+    private static void turning(Minecraft mc, Act a) {
+        boolean on = a != null && a.phase == Ultrahand.HOLD && mc.screen == null && held(TURN);
+        if (on && !turns) {
+            dragX = dragY = 0;
+            lastX = mc.mouseHandler.xpos();
+            lastY = mc.mouseHandler.ypos();
+            used = false;
+        }
+        if (!on && turns && !used && a != null && a.phase == Ultrahand.HOLD && mc.screen == null) wheel(1, true, false); // only tapped
+        turns = on;
+        if (on) drag(mc.mouseHandler.xpos(), mc.mouseHandler.ypos());
+    }
+
+    /** The mouse is now here, with the turn key held. */
+    static void drag(double x, double y) {
+        dragX += x - lastX;
+        dragY += y - lastY;
+        lastX = x;
+        lastY = y;
+        boolean across = Math.abs(dragX) >= Math.abs(dragY);
+        double by = across ? dragX : dragY;
+        if (Math.abs(by) < DRAG) return;
+        used = true;
+        wheel(by > 0 == across ? 1 : -1, true, !across); // to the right: its near side goes right; up: it tips away
+        dragX = dragY = 0;
+    }
+
+    @SubscribeEvent
+    public static void onLook(net.neoforged.neoforge.client.event.CalculatePlayerTurnEvent event) {
+        if (turns) event.setMouseSensitivity(-1 / 3.0); // which vanilla makes 0
     }
 
     // ------------------------------------------------------------------------------------------------ the view over the shoulder
 
-    /** 0..1: the camera has moved over to the right shoulder; and up over the head, while something is held. */
-    private static float shoulder, shoulderO, lift, liftO;
-    private static final int LINGER = 18;
-    private static int lastUsed = -100, blip = -100;
-    private static boolean glued;
+    /** After it has stuck, how long the view stays, in ticks. */
+    private static final int LINGER = 7;
+    private static int stuck = -100, blip = -100;
 
-    /** While something is held the camera looks up (or down) less than the player does: it stays behind them, and what they lift rises on the screen. */
-    @SubscribeEvent
-    public static void onAngles(net.neoforged.neoforge.client.event.ViewportEvent.ComputeCameraAngles event) {
-        float l = Mth.lerp((float) event.getPartialTick(), liftO, lift) * Mth.lerp((float) event.getPartialTick(), shoulderO, shoulder);
-        if (l < 0.001f || Minecraft.getInstance().options.getCameraType() != net.minecraft.client.CameraType.THIRD_PERSON_BACK) return;
-        event.setPitch(event.getPitch() + l * Mth.clamp(6f - event.getPitch() * 0.62f, -13f, 25f));
-    }
-
-    /** How far the camera moves aside and up from its usual place behind the head, in blocks. */
+    /** How far the camera moves aside and up from its usual place behind the head, in blocks: the same place whether something is held or not. */
     public static float[] cameraShift(float pt) {
-        float s = Mth.lerp(pt, shoulderO, shoulder), l = Mth.lerp(pt, liftO, lift);
-        return new float[] {s * Mth.lerp(l, 0.32f, 0.1f), s * Mth.lerp(l, 0.52f, 1.0f)};
+        float s = ClimbCamera.overShoulder(pt);
+        return new float[] {s * 0.3f, s * 0.7f};
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onDistance(CalculateDetachedCameraDistanceEvent event) {
-        float pt = ClientCompat.partialTick(), s = Mth.lerp(pt, shoulderO, shoulder), l = Mth.lerp(pt, liftO, lift);
-        if (s > 0.001f) event.setDistance(event.getDistance() * Mth.lerp(s, 1f, Mth.lerp(l, 0.68f, 0.5f)));
+        float s = ClimbCamera.overShoulder(ClientCompat.partialTick());
+        if (s > 0f) event.setDistance(event.getDistance() * Mth.lerp(s, 1f, 0.62f));
     }
 
     /** Whoever is at it faces where they look. */

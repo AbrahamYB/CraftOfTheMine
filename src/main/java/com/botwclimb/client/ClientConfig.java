@@ -9,12 +9,18 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  */
 public final class ClientConfig {
     public static final ModConfigSpec SPEC;
-    private static final ModConfigSpec.BooleanValue GLIDER_CAMERA;
+    private static final ModConfigSpec.BooleanValue GLIDER_CAMERA, ASCEND_CAMERA, ULTRAHAND_CAMERA;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         b.push("glider");
         GLIDER_CAMERA = b.comment("Switch to third person by itself while gliding (off: the view you picked, with F5 or first person, is left alone)").define("autoThirdPerson", true);
+        b.pop();
+        b.push("ascend");
+        ASCEND_CAMERA = b.comment("Switch to third person by itself during an Ascend or Descend (off: the view you picked is left alone)").define("autoThirdPerson", true);
+        b.pop();
+        b.push("ultrahand");
+        ULTRAHAND_CAMERA = b.comment("Switch to third person by itself while Ultrahand is out (off: the view you picked is left alone)").define("autoThirdPerson", true);
         b.pop();
         SPEC = b.build();
     }
@@ -27,6 +33,22 @@ public final class ClientConfig {
 
     public static ModConfigSpec.BooleanValue gliderCameraValue() {
         return GLIDER_CAMERA;
+    }
+
+    public static boolean ascendCamera() {
+        return get(ASCEND_CAMERA, true);
+    }
+
+    public static ModConfigSpec.BooleanValue ascendCameraValue() {
+        return ASCEND_CAMERA;
+    }
+
+    public static boolean ultrahandCamera() {
+        return get(ULTRAHAND_CAMERA, true);
+    }
+
+    public static ModConfigSpec.BooleanValue ultrahandCameraValue() {
+        return ULTRAHAND_CAMERA;
     }
 
     private static <T> T get(ModConfigSpec.ConfigValue<T> value, T fallback) {
@@ -46,6 +68,8 @@ public final class ClientConfig {
 
     public static void resetAll() {
         reset(GLIDER_CAMERA);
+        reset(ASCEND_CAMERA);
+        reset(ULTRAHAND_CAMERA);
         SPEC.save();
     }
 

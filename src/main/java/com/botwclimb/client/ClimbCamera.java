@@ -28,6 +28,7 @@ public final class ClimbCamera {
     /** Camera pull-out / pull-in speed per tick (about 0.7 s each way). */
     private static final float ZOOM_STEP = 0.07f;      // pulling out when you grab a wall
     private static final float ZOOM_STEP_BACK = 0.476f; // pulling back in when you let go: very quick, about 0.1 s (5% slower than 0.5)
+    private static final float SHOULDER_STEP_BACK = 0.25f; // after Ultrahand: 0.2 s
     private static final float RIDE_STEP_BACK = 0.1f; // back into the head after an Ascend or Descend: 0.5 s, smooth
 
     /** The climbing camera sits this much farther behind the player than the normal third-person camera. */
@@ -83,7 +84,7 @@ public final class ClimbCamera {
                 if (want) { // grabbed a wall again while pulling in: turn around
                     phase = Phase.ON;
                 } else {
-                    zoom = Math.max(0f, zoom - (riding || shoulderView ? RIDE_STEP_BACK : ZOOM_STEP_BACK));
+                    zoom = Math.max(0f, zoom - (shoulderView ? SHOULDER_STEP_BACK : riding ? RIDE_STEP_BACK : ZOOM_STEP_BACK));
                     if (zoom <= 0f) { // now at the head (or back at the normal distance): switch to the player's own perspective
                         if (saved != CameraType.THIRD_PERSON_BACK) set(mc, saved);
                         if (saved.isFirstPerson() || saved == CameraType.THIRD_PERSON_BACK) finish();
@@ -110,12 +111,21 @@ public final class ClimbCamera {
         while (mc.options.keyTogglePerspective.consumeClick()) { /* a press from the last moment must not toggle now */ }
     }
 
+    private static float eased(float pt) {
+        float z = Mth.lerp(pt, zoomO, zoom);
+        return z * z * z * (z * (z * 6f - 15f) + 10f); // a gentler start and finish than a plain smoothstep
+    }
+
+    /** 0..1: how far the camera is on its way to Ultrahand's place over the shoulder. The same movement as the pull-out, so it is one move there and one back. */
+    public static float overShoulder(float pt) {
+        return phase == Phase.OFF || phase == Phase.IN || !shoulderView ? 0f : eased(pt);
+    }
+
     /** The pull-out / pull-in: scales the third-person distance, interpolated between ticks. */
     @SubscribeEvent
     public static void onDistance(CalculateDetachedCameraDistanceEvent event) {
         if (phase == Phase.OFF) return;
-        float z = Mth.lerp(ClientCompat.partialTick(), zoomO, zoom);
-        z = z * z * z * (z * (z * 6f - 15f) + 10f); // eased with a gentler start and finish than a plain smoothstep
+        float z = eased(ClientCompat.partialTick());
         float far = riding ? 1f : CAMERA_FARTHER;
         float mult = saved == CameraType.THIRD_PERSON_BACK
                 ? Mth.lerp(z, 1f, far)             // already third person: just ease out to the wider view
@@ -128,7 +138,8 @@ public final class ClimbCamera {
         if (p == null || mc.level == null || !p.isAlive() || !p.hasData(BotwClimb.CLIMB)) return false;
         ClimbData d = p.getData(BotwClimb.CLIMB);
         ClimbState s = d.state;
-        if (com.botwclimb.client.ascend.RideClient.get(p.getId()) != null) { // an Ascend or Descend: the same eased switch to third person and back as climbing
+        if (com.botwclimb.client.ascend.RideClient.get(p.getId()) != null && ClientConfig.ascendCamera()) { // an Ascend or Descend: the same eased switch to third person and back as climbing
+            shoulderView = false;
             riding = true; // kept until the camera is back (finish), or the pull-in would jump to the climb's distance
             afterLedge = false;
             settle = 0;
@@ -139,7 +150,7 @@ public final class ClimbCamera {
             settle = LEDGE_SETTLE_TICKS;
             return true;
         }
-        if (shoulder) {
+        if (shoulder && ClientConfig.ultrahandCamera()) {
             shoulderView = true;
             afterLedge = false;
             settle = 0;

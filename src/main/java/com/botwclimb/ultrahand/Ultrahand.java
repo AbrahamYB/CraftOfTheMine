@@ -8,6 +8,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -87,7 +88,7 @@ public final class Ultrahand {
     private static final double GLUE = 1.9, GLUE_GROUND = 1.25;
     /** Mods whose blocks with a memory, and whose entities, are parts of a machine: taking one out from under it can bring the game down. */
     private static final Set<String> MACHINES = Set.of("create", "sable", "simulated", "aeronautics", "offroad");
-    private static final String TAG = "botwclimb_ultrahand";
+    private static final String TAG = "botwclimb_ultrahand", LIES = "botwclimb_lies";
 
     private static final class Act {
         int phase = AIM, age, turn, tip;
@@ -334,6 +335,7 @@ public final class Ultrahand {
     private static void findGlue(ServerPlayer p, Act a) {
         Vec3 c = middle(a.block);
         BlockPos at = BlockPos.containing(c);
+        BlockState s = laid(a);
         double best = Double.MAX_VALUE;
         BlockPos was = a.side == null ? null : a.glue;
         Direction wasSide = a.side;
@@ -346,7 +348,7 @@ public final class Ultrahand {
                 BlockPos cell = base.relative(d);
                 double away = Vec3.atCenterOf(cell).distanceToSqr(c);
                 if (d == wasSide && cell.equals(was)) away *= 0.7; // it does not flicker between two places that are as near
-                if (away >= best || away >= reach * reach || !fits(p.serverLevel(), cell, a.block.getBlockState(), a.block)) continue;
+                if (away >= best || away >= reach * reach || !fits(p.serverLevel(), cell, s, a.block)) continue;
                 best = away;
                 a.glue = cell.immutable();
                 a.side = d;
@@ -393,6 +395,11 @@ public final class Ultrahand {
             }
         }
         return s;
+    }
+
+    /** What is held, as it will lie when it is let go. */
+    private static BlockState laid(Act a) {
+        return lay(a.block.getBlockState(), a.lie);
     }
 
     private static Direction turn(Direction d, Quaternionf q) {
@@ -448,12 +455,13 @@ public final class Ultrahand {
         if (a.block != null && !a.block.isRemoved()) {
             a.block.setDeltaMovement(Vec3.ZERO);
             a.block.setNoGravity(false);
+            a.block.getPersistentData().put(LIES, NbtUtils.writeBlockState(laid(a))); // it comes down as it was turned
         }
         if (a.spot != null && a.held.isAlive()) {
             calm(a.held);
             a.held.hurtMarked = true; // its own client lets it fall from here
         }
-        tell(p, OFF, a.block == null ? 0 : a.block.getId(), a.block == null ? null : a.block.getBlockState(), BlockPos.ZERO, Direction.UP);
+        tell(p, OFF, a.block == null ? 0 : a.block.getId(), a.block == null ? null : laid(a), BlockPos.ZERO, Direction.UP);
     }
 
     private static void tell(ServerPlayer p, int phase, int entity, BlockState s, BlockPos pos, Direction side) {
@@ -485,7 +493,8 @@ public final class Ultrahand {
         }
         if (!e.onGround()) return;
         BlockPos at = BlockPos.containing(middle(e));
-        for (int up = 0; up < 3; up++) if (fits(level, at.above(up), e.getBlockState(), e) && place(level, at.above(up), e.getBlockState(), e, null, Direction.UP)) {
+        BlockState s = e.getPersistentData().contains(LIES) ? NbtUtils.readBlockState(level.holderLookup(Registries.BLOCK), e.getPersistentData().getCompound(LIES)) : e.getBlockState();
+        for (int up = 0; up < 3; up++) if (fits(level, at.above(up), s, e) && place(level, at.above(up), s, e, null, Direction.UP)) {
             var sound = e.getBlockState().getSoundType(level, at, e);
             level.playSound(null, at, sound.getPlaceSound(), net.minecraft.sounds.SoundSource.BLOCKS, (sound.getVolume() + 1f) / 2f, sound.getPitch() * 0.8f);
             return;
