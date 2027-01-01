@@ -72,6 +72,10 @@ public final class AutoUltra {
             wheel(mc);
             return;
         }
+        if (Boolean.getBoolean("botwclimb.herd")) {
+            herd(mc);
+            return;
+        }
         if (Boolean.getBoolean("botwclimb.view")) {
             view(mc);
             return;
@@ -153,6 +157,37 @@ public final class AutoUltra {
         if (t >= 0 && (k % 10 == 4 || k > 69 && k < 78)) ClientCompat.screenshot(mc.gameDirectory, String.format("v_%03d.png", t));
         if (t == 80) BotwClimb.LOGGER.info("AutoUltra: the chest let go of: {}", BlockPos.betweenClosedStream(base.offset(-8, -1, -14), base.offset(12, 6, 6)).map(b -> mc.level.getBlockState(b)).filter(b -> b.is(Blocks.CHEST)).toList());
         if (t == 195) mc.stop();
+    }
+
+    /** Many kinds of animals and monsters at once, washed orange; then a cow held close; and what it costs. */
+    private static void herd(Minecraft mc) {
+        var p = mc.player;
+        if (t == -9) mc.options.framerateLimit().set(260);
+        if (t == 0) mc.getSingleplayerServer().execute(() -> {
+            ServerLevel level = mc.getSingleplayerServer().overworld();
+            for (int y = 0; y < 6; y++) for (int x = -1; x < 1; x++) level.setBlock(base.offset(x, y, -4), Blocks.AIR.defaultBlockState(), 2);
+            String[] kinds = "cow sheep pig chicken wolf cat rabbit villager horse llama fox bee creeper zombie skeleton spider enderman slime iron_golem blaze phantom axolotl witch drowned".split(" ");
+            for (int i = 0; i < kinds.length; i++) {
+                var e = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(net.minecraft.resources.ResourceLocation.withDefaultNamespace(kinds[i])).create(level);
+                e.moveTo(base.getX() + 0.5 + (i % 8 - 3.5) * 1.7, base.getY() + i / 8 * 0.9, base.getZ() - 4.5 - i / 8 * 2.4, 25, 0);
+                if (e instanceof net.minecraft.world.entity.Mob m) m.setNoAi(true);
+                e.setNoGravity(true);
+                level.addFreshEntity(e);
+                if (i == 0) cow = e.getId();
+            }
+        });
+        var e = mc.level.getEntity(cow);
+        if (t > 0 && t < 60) look(p, base.getCenter().add(0, 1, -7), 0.3f);
+        if (t == 38 || t == 78 || t == 138) BotwClimb.LOGGER.info("AutoUltra: {} fps, the hand is {}", mc.getFps(), UltraClient.mine() == null ? "away" : "out");
+        if (t == 40) UltraClient.toggle();
+        if (e != null && t > 80 && t < 100) aim(p, e.position().add(0, 0.8, 0), 0.5f);
+        if (t == 100) UltraClient.press();
+        if (t > 104) {
+            look(p, base.getCenter().add(-1, 1.6, -5), 0.2f);
+            if (t < 120) UltraClient.hold(2.6f);
+        }
+        if (t == 39 || t == 60 || t == 79 || t == 98 || t == 125 || t == 139) ClientCompat.screenshot(mc.gameDirectory, String.format("h_%03d.png", t));
+        if (t == 145) mc.stop();
     }
 
     private static int cow;

@@ -278,7 +278,7 @@ public final class UltraWorld {
             Matrix4f shift = new Matrix4f().translation((float) (l.camera().x - cam.x), (float) (l.camera().y - cam.y), (float) (l.camera().z - cam.z));
             float out = a.phase == Ultrahand.PULL ? 1f - smooth(age / 5f) : smooth((UltraClient.now() - a.started) / 3f), held = a.phase == Ultrahand.AIM ? 0f : smooth(age / 3f);
             arm(new Matrix4f(shift).mul(l.arm()), new Matrix4f(shift).mul(l.hand()), l.slim(), out, held);
-            Vector3f hand = new Matrix4f(shift).mul(l.hand()).transformPosition(new Vector3f(-1f / 16f, 6f / 16f, 0f));
+            Vector3f hand = new Matrix4f(shift).mul(l.hand()).transformPosition(new Vector3f(l.slim() ? -0.5f / 16f : -1f / 16f, 6f / 16f, 0f));
             if (held < 1f) {
                 ground(mc, hand, out * (1f - held));
                 for (Matrix4f m : new Matrix4f[] {l.legR(), l.legL()}) lit(new Matrix4f(shift).mul(m), -2, 0, 2, 6, hand, out * (1f - held));
@@ -287,7 +287,7 @@ public final class UltraWorld {
             }
             if (a.phase == Ultrahand.HOLD && a.at != null) {
                 ring(hand, age);
-                beam(a, hand, pt, age);
+                beam(a, hand, new Matrix4f(shift).mul(l.hand()).transformDirection(new Vector3f(0f, 1f, 0f)).normalize(), pt, age);
             }
         }
         if (a.at == null) return;
@@ -312,10 +312,10 @@ public final class UltraWorld {
     /** Which of an arm's 4 x 12 pixels carry the light, from the shoulder down: a winding line. Each side of the arm starts a pixel further along. */
     private static final String[] LINE = {"1100", "0100", "0111", "0001", "1101", "1001", "1011", "0010", "1110", "1000", "1011", "1101"};
 
-    /** The arm: orange and brown, wound round with light; while looking for something the forearm burns green. */
+    /** The arm: dark green and mint, wound round with pale light, the colours of the ribbons that come from it; while looking for something the forearm burns brighter. */
     private static void arm(Matrix4f upper, Matrix4f lower, boolean slim, float out, float held) {
         if (out <= 0.01f) return;
-        float x0 = slim ? -2f : -3f, e = 0.3f, t = UltraClient.now();
+        float x0 = slim ? -2f : -3f, e = 0.45f, t = UltraClient.now();
         int w = slim ? 3 : 4;
         for (int side = 0; side < 4; side++) for (int row = 0; row < 12; row++) {
             int cells = side % 2 == 0 ? w : 4;
@@ -324,7 +324,7 @@ public final class UltraWorld {
             for (int c = 0; c < cells; c++) {
                 boolean on = LINE[(row + side * 3) % 12].charAt(c) == '1';
                 float pulse = 0.85f + 0.15f * Mth.sin(t * 0.35f - row * 0.7f + side), speck = hash(row * 16 + c + side * 211, 5);
-                int base = speck < 0.45f ? 0x6E4628 : speck < 0.8f ? 0x96602F : 0xC8823C, line = mix(0, 0xF0FA96, pulse);
+                int base = speck < 0.4f ? 0x1E8C5F : speck < 0.75f ? 0x37B983 : MINT, line = mix(MINT, CORE, pulse * 1.6f - 0.7f);
                 if (row >= 5) { // the forearm
                     float white = noise(c * 0.45f + side * 3.1f + t * 0.03f, 6) + noise(row * 0.4f - t * 0.05f, 7) * 0.8f;
                     int hot = speck < 0.16f ? 0x1E5A37 : white > 0.12f ? 0xF8FFF5 : white > -0.25f ? 0xAAFFBE : 0x50F082;
@@ -334,7 +334,7 @@ public final class UltraWorld {
                 Vector3f[] q = new Vector3f[4];
                 float a0 = c, a1 = c + 1f, z0 = -2f - e, z1 = 2f + e, lo = x0 - e, hi = x0 + w + e;
                 for (int k = 0; k < 4; k++) {
-                    float u = k == 0 || k == 3 ? a0 : a1, vv = y + (k < 2 ? 0f : 1f);
+                    float u = k == 0 || k == 3 ? a0 : a1, vv = y + (k < 2 ? 0f : row == 11 ? 1.36f : 1f);
                     float wide = (u / cells) * (side % 2 == 0 ? hi - lo : z1 - z0);
                     Vector3f at = switch (side) {
                         case 0 -> new Vector3f(lo + wide, vv, z1);
@@ -345,15 +345,15 @@ public final class UltraWorld {
                     q[k] = m.transformPosition(at.div(16f));
                 }
                 quad(blend, q[0], q[1], q[2], q[3], on ? line : base, out);
-                if (on || row >= 5 && held < 1f) quad(light, q[0], q[1], q[2], q[3], mix(0x28FF50, 0x8CA028, held), out * 0.25f * pulse);
+                if (on || row >= 5) quad(light, q[0], q[1], q[2], q[3], mix(0x28FF50, GREEN, held), out * 0.25f * pulse);
             }
         }
         // the end of the fist
         Vector3f[] q = new Vector3f[4];
         float[][] end = {{x0 - e, -2f - e}, {x0 + w + e, -2f - e}, {x0 + w + e, 2f + e}, {x0 - e, 2f + e}};
-        for (int k = 0; k < 4; k++) q[k] = lower.transformPosition(new Vector3f(end[k][0] / 16f, 6.25f / 16f, end[k][1] / 16f));
-        quad(blend, q[0], q[1], q[2], q[3], mix(0x8CFFAA, 0xF0FA96, held), out);
-        for (int i = 3; i > 0 && held < 1f; i--) dot(light, lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, 2.5f / 16f, 0f)), 0.13f * i, 0x3CFF6E, 0.09f * out * (1f - held)); // the air round it
+        for (int k = 0; k < 4; k++) q[k] = lower.transformPosition(new Vector3f(end[k][0] / 16f, 6.36f / 16f, end[k][1] / 16f));
+        quad(blend, q[0], q[1], q[2], q[3], mix(0x8CFFAA, CORE, held), out);
+        for (int i = 3; i > 0; i--) dot(light, lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, 2.5f / 16f, 0f)), 0.13f * i, mix(0x3CFF6E, GREEN, held), 0.09f * out * (1f - 0.35f * held)); // the air round it
     }
 
     /** The hand's light on a box of the body (model pixels), fading with the distance from the hand. */
@@ -462,17 +462,20 @@ public final class UltraWorld {
 
     /** Three broad ribbons, a white one, and four white shards that each run only part of the way. */
     private static final int STRANDS = 8;
+    /** The side of one pixel of the ribbons, in blocks, as on the Ascend's spirals; and how far down the forearm they begin. */
+    private static final float PIXEL = 0.0625f, WRAP = 0.34f;
 
-    private static void beam(UltraClient.Act a, Vector3f hand, float pt, float age) {
-        Vector3f end = rel(a.at(pt)), bend = rel(a.midO.lerp(a.mid, pt)), way = new Vector3f(end).sub(hand);
+    /**
+     * The braid that holds the block: it winds round the forearm, leaves over the hand the way the arm points, and takes hold of the block.
+     * Made like the ribbons of an Ascend: every strand is cut in columns a pixel long, and {@code q} moves a column from a piece of the smooth
+     * line (0, in the braid's heart) to whole squares on one pixel grid (1, toward its edges and at both ends). {@code arm}: the forearm's direction.
+     */
+    private static void beam(UltraClient.Act a, Vector3f hand, Vector3f arm, float pt, float age) {
+        Vector3f end = rel(a.at(pt)), way = new Vector3f(end).sub(hand);
         float len = way.length(), t = UltraClient.now(), grown = smooth((age - 1f) / 6f), young = 1f - smooth((age - 3f) / 6f);
         if (len < 0.2f || grown <= 0f) return;
         way.div(len);
-        Vector3f sideways = new Vector3f(way).cross(toward);
-        if (sideways.lengthSquared() < 0.02f) sideways.set(right);
-        sideways.normalize();
-        Vector3f over = new Vector3f(sideways).cross(way).normalize();
-        Vector3f mid = new Vector3f(hand).add(bend).mul(0.5f); // the middle hangs behind when the block moves
+        Vector3f lead = new Vector3f(arm).mul(Math.min(0.8f, len * 0.3f)).add(hand), bend = rel(a.midO.lerp(a.mid, pt)).lerp(hand, 0.4f); // the middle hangs behind when the block moves
         AABB hull = null; // the held block's own box: the strands lie on it and do not go in
         Quaternionf back = a.turn(pt).conjugate();
         if (a.block != null) {
@@ -480,73 +483,88 @@ public final class UltraWorld {
             hull = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(-0.5, -0.5, -0.5).inflate(0.035);
         }
         Vector3f leave = new Vector3f(toward).sub(way), leaveIn = back.transform(leave.lengthSquared() < 0.01f ? leave.set(toward) : leave.normalize(), new Vector3f());
-        int n = 26;
+        // the line down the middle, a point a pixel: on the forearm (k below 0), then through the air (k from 0 to 1)
+        int wrap = Math.round(WRAP / PIXEL), n = wrap + Math.max(8, (int) Math.ceil(len / PIXEL));
+        Vector3f[] line = new Vector3f[n + 1], side = new Vector3f[n + 1], over = new Vector3f[n + 1];
+        float[] ks = new float[n + 1];
+        for (int i = 0; i <= n; i++) {
+            float k = ks[i] = i < wrap ? (i - wrap) * PIXEL : (i - wrap) / (float) (n - wrap), u = 1f - k;
+            line[i] = k < 0f ? new Vector3f(arm).mul(k).add(hand) : new Vector3f(hand).mul(u * u * u).add(new Vector3f(lead).mul(3f * u * u * k)).add(new Vector3f(bend).mul(3f * u * k * k)).add(new Vector3f(end).mul(k * k * k));
+        }
+        for (int i = 0; i <= n; i++) {
+            Vector3f along = new Vector3f(line[Math.min(n, i + 1)]).sub(line[Math.max(0, i - 1)]);
+            side[i] = along.normalize().cross(new Vector3f(line[i]).negate().normalize(), new Vector3f()); // flat to the eye
+            Vector3f last = i == 0 ? right : side[i - 1];
+            if (i > 0 && side[i].dot(last) < 0f) side[i].negate();
+            side[i].add(new Vector3f(last).sub(new Vector3f(along).mul(last.dot(along))).mul(0.5f)).normalize(); // seen end on it keeps the way it had, instead of spinning round
+            over[i] = new Vector3f(side[i]).cross(along).normalize();
+        }
+        Vector3f[] at = new Vector3f[n + 1];
+        float[] off = new float[n + 1], half = new float[n + 1], qs = new float[n + 1], whole = new float[n + 1];
         for (int s = 0; s < STRANDS; s++) {
             float ph = s * Mth.TWO_PI / STRANDS + hash(s, 2) * 0.8f, own = hash(s, 7), dir = s % 2 == 0 ? 1f : -1f, wide = s < 3 ? Mth.lerp(own, 0.075f, 0.105f) : s == 3 ? 0.055f : 0.04f;
-            boolean white = s >= 3;
             float part = s < 4 ? 0f : (s - 4) * 0.24f + 0.04f * Mth.sin(t * 0.05f + s), share = s < 4 ? 1f : 0.3f; // where a shard starts, and how long it is
-            Vector3f before = null;
-            Vector3f[] last = null;
-            float lastFade = 0f;
             for (int i = 0; i <= n; i++) {
-                float k = i / (float) n * grown, turnBy = ph + dir * (k * (3.4f + own) + t * (0.10f + 0.05f * own));
-                float spread = 0.15f + 0.12f * (float) Math.pow(Math.sin(Math.PI * Math.min(1f, k * 0.85f + 0.02f)), 0.7), hook = smooth((k - 0.8f) / 0.2f);
-                float cos = Mth.cos(turnBy), sin = Mth.sin(turnBy);
-                if (young > 0f) { // the first strands are scratches: straight strokes with corners
+                float k = ks[i], air = Math.max(0f, k), turnBy = ph + dir * (air * (3.4f + own) + (k < 0f ? k * 5f : 0f) + t * (0.10f + 0.05f * own));
+                float loose = smooth(air * len / 0.7f), hook = smooth((k - 0.8f) / 0.2f); // tight round the arm, wider in the air
+                float spread = Mth.lerp(loose, 0.16f, 0.15f + 0.12f * (float) Math.pow(Math.sin(Math.PI * Math.min(1f, air * 0.85f + 0.02f)), 0.7)), cos = Mth.cos(turnBy), sin = Mth.sin(turnBy);
+                if (young > 0f && k > 0f) { // the first strands are scratches: straight strokes with corners
                     cos = Mth.lerp(young, cos, noise(k * 5f, s * 7 + 1));
                     sin = Mth.lerp(young, sin, noise(k * 5f, s * 7 + 2));
                 }
-                Vector3f p = new Vector3f(hand).mul((1f - k) * (1f - k)).add(new Vector3f(mid).mul(2f * k * (1f - k))).add(new Vector3f(end).mul(k * k));
-                p.add(new Vector3f(sideways).mul(cos * spread * (1f + hook * 0.9f))).add(new Vector3f(over).mul(sin * spread * 0.7f));
+                off[i] = cos * spread * (1f + hook * 0.9f);
+                Vector3f p = new Vector3f(line[i]).add(new Vector3f(side[i]).mul(off[i])).add(new Vector3f(over[i]).mul(sin * spread * Mth.lerp(loose, 1f, 0.7f)));
                 p.sub(new Vector3f(way).mul(0.42f * hook)).add(new Vector3f(toward).mul(0.30f * hook)); // it takes hold of the side that faces the hand
-                if (hull != null) {
+                if (hull != null && k > 0f) {
                     Vector3f in = back.transform(new Vector3f(p).sub(end));
                     if (hull.contains(in.x, in.y, in.z)) p.add(new Vector3f(leave).mul((float) Math.min(out(in.x, leaveIn.x, hull.minX, hull.maxX), Math.min(out(in.y, leaveIn.y, hull.minY, hull.maxY), out(in.z, leaveIn.z, hull.minZ, hull.maxZ)))));
                 }
-                float fade = smooth(k / 0.05f) * smooth((grown - k) / 0.10f + 0.15f), w = wide * (0.35f + 0.65f * Math.abs(Mth.sin(k * 4.2f + ph * 1.7f + t * 0.06f))) * (0.35f + 0.65f * smooth(k / 0.15f)) * (1f - 0.55f * smooth((k - 0.85f) / 0.15f)) + 0.006f;
+                at[i] = p;
+                half[i] = wide * (0.45f + 0.55f * Math.abs(Mth.sin(air * 4.2f + ph * 1.7f + t * 0.06f))) * (1f - 0.55f * smooth((k - 0.85f) / 0.15f)) + 0.006f;
                 if (s >= 4) { // pointed at both ends
                     float in = (k - part) / share;
-                    w = in <= 0f || in >= 1f ? 0f : wide * Mth.sin(Mth.PI * in);
-                    fade = w > 0f ? Math.min(1f, fade * 3f) : 0f;
+                    half[i] = in <= 0f || in >= 1f ? 0f : wide * Mth.sin(Mth.PI * in);
                 }
-                if (before != null) {
-                    Vector3f across = new Vector3f(p).sub(before).cross(p);
-                    if (across.lengthSquared() > 1e-9f) across.normalize(); else across.set(sideways);
-                    Vector3f[] edge = {new Vector3f(p).add(new Vector3f(across).mul(w)), new Vector3f(p).sub(new Vector3f(across).mul(w)), new Vector3f(across), new Vector3f(p)};
-                    if (last != null) strip(last, edge, lastFade, fade, white ? CORE : MINT, white, wide);
-                    last = edge;
-                    lastFade = fade;
-                }
-                before = p;
+                whole[i] = k < 0f ? smooth((k + WRAP) / 0.2f + 0.2f) : smooth((grown - k) / 0.10f + 0.15f);
+                qs[i] = Math.max(smooth((Math.abs(cos) - 0.1f) / 0.3f), Math.max(1f - smooth((k * len - 0.2f) / 0.5f), smooth((k - 0.8f) / 0.1f)));
             }
+            for (int i = 0; i < n && ks[i] < grown; i++) column(s, i, at, side, off, half, qs[i + 1], whole[i + 1], s >= 3 ? CORE : MINT, wide);
         }
+    }
+
+    /** One column of a strand, a pixel long: its body, the light side of a broad one, and a soft edge of yellow green. */
+    private static void column(int s, int i, Vector3f[] at, Vector3f[] side, float[] off, float[] half, float q, float whole, int rgb, float wide) {
+        int j = i + 1;
+        float w = (half[i] + half[j]) * 0.5f, mid = (off[i] + off[j]) * 0.5f;
+        if (w < 0.012f || q > 0.5f && hash(j * 13 + s, 97) > whole * 1.15f) return;
+        int cells = Math.max(1, Math.round(2f * w / PIXEL)), first = Math.round(mid / PIXEL - cells * 0.5f); // on the grid all strands share
+        float lo = first * PIXEL, hi = lo + cells * PIXEL, fade = q > 0.5f ? 1f : whole;
+        float a0 = Mth.lerp(q, -half[i], lo - off[i]), a1 = Mth.lerp(q, half[i], hi - off[i]), b0 = Mth.lerp(q, -half[j], lo - off[j]), b1 = Mth.lerp(q, half[j], hi - off[j]);
+        boolean broad = rgb == MINT && wide >= 0.085f && cells > 1;
+        if (q < 0.5f) {
+            across(blend, at[i], at[j], side[i], side[j], a0, a1, b0, b1, rgb, 0.94f * fade, 0.94f * fade);
+            if (broad) across(blend, at[i], at[j], side[i], side[j], Mth.lerp(0.62f, a1, a0), Mth.lerp(0.9f, a1, a0), Mth.lerp(0.62f, b1, b0), Mth.lerp(0.9f, b1, b0), CORE, 0.75f * fade, 0.75f * fade);
+        } else for (int c = 0; c < cells; c++) { // each square has its own shade
+            float k0 = c / (float) cells, k1 = (c + 1f) / cells;
+            int tone = mix(0, broad && c == 0 ? mix(MINT, CORE, 0.8f) : rgb, 1f - (rgb == MINT ? 0.26f : 0.14f) * q * hash(j * 7 + s * 31 + first + c, 95));
+            across(blend, at[i], at[j], side[i], side[j], Mth.lerp(k0, a0, a1), Mth.lerp(k1, a0, a1), Mth.lerp(k0, b0, b1), Mth.lerp(k1, b0, b1), tone, 0.96f, 0.96f);
+        }
+        float halo = 0.022f + wide * 0.35f;
+        across(light, at[i], at[j], side[i], side[j], a0 - halo, a0, b0 - halo, b0, EDGE, 0f, 0.5f * fade);
+        across(light, at[i], at[j], side[i], side[j], a1 + halo, a1, b1 + halo, b1, EDGE, 0f, 0.5f * fade);
+    }
+
+    /** A piece between two points of a strand, from one distance sideways to another at each. {@code lit0}, {@code lit1}: how strong it is along those two sides. */
+    private static void across(BufferBuilder b, Vector3f p, Vector3f r, Vector3f sp, Vector3f sr, float p0, float p1, float r0, float r1, int rgb, float lit0, float lit1) {
+        v(b, p.x + sp.x * p0, p.y + sp.y * p0, p.z + sp.z * p0, rgb, lit0);
+        v(b, r.x + sr.x * r0, r.y + sr.y * r0, r.z + sr.z * r0, rgb, lit0);
+        v(b, r.x + sr.x * r1, r.y + sr.y * r1, r.z + sr.z * r1, rgb, lit1);
+        v(b, p.x + sp.x * p1, p.y + sp.y * p1, p.z + sp.z * p1, rgb, lit1);
     }
 
     /** How far it is along one axis from a point inside to the outside, going {@code by} a step. */
     private static double out(double at, double by, double min, double max) {
         return Math.abs(by) < 1e-4 ? Double.MAX_VALUE : ((by > 0 ? max : min) - at) / by;
-    }
-
-    /** One piece of a strand: a wide soft edge of yellow green, the strand, and a white core. */
-    private static void strip(Vector3f[] a, Vector3f[] b, float fa, float fb, int rgb, boolean white, float wide) {
-        float halo = 0.022f + wide * 0.35f;
-        for (int s = -1; s <= 1; s += 2) {
-            Vector3f a0 = s > 0 ? a[0] : a[1], b0 = s > 0 ? b[0] : b[1], a1 = new Vector3f(a0).add(new Vector3f(a[2]).mul(s * halo)), b1 = new Vector3f(b0).add(new Vector3f(b[2]).mul(s * halo));
-            v(light, a0.x, a0.y, a0.z, EDGE, 0.55f * fa);
-            v(light, b0.x, b0.y, b0.z, EDGE, 0.55f * fb);
-            v(light, b1.x, b1.y, b1.z, EDGE, 0f);
-            v(light, a1.x, a1.y, a1.z, EDGE, 0f);
-        }
-        v(blend, a[0].x, a[0].y, a[0].z, rgb, 0.92f * fa);
-        v(blend, b[0].x, b[0].y, b[0].z, rgb, 0.92f * fb);
-        v(blend, b[1].x, b[1].y, b[1].z, rgb, 0.92f * fb);
-        v(blend, a[1].x, a[1].y, a[1].z, rgb, 0.92f * fa);
-        if (white || wide < 0.085f) return;
-        Vector3f a0 = new Vector3f(a[0]).lerp(a[1], 0.62f), a1 = new Vector3f(a[0]).lerp(a[1], 0.9f), b0 = new Vector3f(b[0]).lerp(b[1], 0.62f), b1 = new Vector3f(b[0]).lerp(b[1], 0.9f);
-        v(blend, a0.x, a0.y, a0.z, CORE, 0.75f * fa); // the light side of a flat strand
-        v(blend, b0.x, b0.y, b0.z, CORE, 0.75f * fb);
-        v(blend, b1.x, b1.y, b1.z, CORE, 0.75f * fb);
-        v(blend, a1.x, a1.y, a1.z, CORE, 0.75f * fa);
     }
 
     // ---- the glue
