@@ -45,4 +45,13 @@ public abstract class PlayerModelMixin {
         //? if <1.21.2
         com.botwclimb.ultrahand.client.UltraPose.pose((PlayerModel) (Object) this, p, pt);
     }
+
+    //? if <1.21.2 {
+    /** What is held goes with the bent elbow, or it hangs in the air where the straight arm would have the hand. */
+    @Inject(method = "translateToHand", at = @At("TAIL"))
+    private void botwclimb$hand(net.minecraft.world.entity.HumanoidArm side, com.mojang.blaze3d.vertex.PoseStack ps, CallbackInfo ci) {
+        PlayerModel<?> m = (PlayerModel<?>) (Object) this;
+        com.botwclimb.client.PlayerJoints.toHand(side == net.minecraft.world.entity.HumanoidArm.LEFT ? m.leftArm : m.rightArm, ps);
+    }
+    //?}
 }

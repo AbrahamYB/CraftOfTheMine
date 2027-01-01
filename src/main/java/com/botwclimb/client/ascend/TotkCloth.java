@@ -1,7 +1,10 @@
 package com.botwclimb.client.ascend;
 
 /**
- * A rider's cape as cloth that follows the body. Vanilla's cape is one stiff board swung by how far the player has moved, and in the void they do not move at all.
+ * The cape of anyone using one of our abilities, as cloth that follows the body. There is one cape for all of them: an ability only says how its player moves (a {@link Source}
+ * giving a {@link Move}), and Ascend, Descend (see {@link #ride}) and Ultrahand (UltraPose) are such sources.
+ * <p>
+ * Vanilla's cape is one stiff board swung by how far the player has moved, and in the void they do not move at all.
  * Here its middle line is a rope (Verlet integration with distance constraints) hung from the neck of the model as it is posed: the body moves the
  * neck, and the rest follows down its length, a little later the further down. Only the rider's own motion moves it: their rising and falling (with the
  * air that comes of it), their turning, the sway and lean of the torso, the legs behind it. The sheet is then laid out along the line, its rows
@@ -25,9 +28,74 @@ public final class TotkCloth {
     /** How much of the way out of a leg the cloth is pushed in a step: not all at once, or each kick knocks it. */
     private static final float LEGS = 0.25f;
 
+    /**
+     * What an ability tells the cape about its player at the moment they are drawn.
+     *
+     * @param key    one use of the ability: with a new one the cape starts from where vanilla's hangs
+     * @param clock  ticks, running on evenly while they are drawn
+     * @param turn   how far they have turned (radians), from anywhere
+     * @param height how high they have come (blocks), from anywhere
+     * @param fall   they fall (negative) or rise this fast whatever the height says (pixels a tick); NaN: by the height
+     * @param apart  drawn in a scene of its own, by another clock: going in and out of it is a cut
+     * @param laid   out of that scene they come straight into a crouch
+     * @param swim   see TotkRide.clothSwim
+     * @param crouched the cape lies on their back
+     * @param airX   the air that comes past as they go over the ground, across (pixels a tick)
+     * @param airZ   the same toward the back
+     * @param paused not seen now: the cape waits
+     * @param cloth  how much of it is cloth (1) and how much vanilla's cape (0), at the ends
+     */
+    public record Move(long key, float clock, float turn, float height, float fall, boolean apart, boolean laid, float[] swim, boolean crouched, float airX, float airZ, boolean paused, float cloth) {}
+
+    /** An ability that moves the cape. */
+    public interface Source {
+        /** Whether this player is using it (or has only just stopped). */
+        boolean has(int player);
+
+        /** How they move now; null: not yet, vanilla's cape is drawn. */
+        Move move(net.minecraft.client.player.AbstractClientPlayer p, float partial);
+    }
+
+    /** All of them; the first that has a player moves their cape. */
+    public static final java.util.List<Source> SOURCES = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    static {
+        SOURCES.add(new Source() {
+            @Override
+            public boolean has(int player) {
+                return com.botwclimb.client.ascend.RideClient.get(player) != null;
+            }
+
+            @Override
+            public Move move(net.minecraft.client.player.AbstractClientPlayer p, float partial) {
+                return ride(p, partial);
+            }
+        });
+    }
+
+    private static Source source(int player) {
+        for (Source s : SOURCES) if (s.has(player)) return s;
+        return null;
+    }
+
+    /** The rider of an Ascend or Descend. */
+    private static Move ride(net.minecraft.client.player.AbstractClientPlayer p, float partial) {
+        var s = com.botwclimb.client.ascend.RideClient.get(p.getId());
+        if (s == null || s.phase() < 1) return null;
+        boolean hud = TotkRide.drawingHud();
+        float since = TotkRide.since(p.level(), partial, s.since()), tp = TotkRide.since(p.level(), partial, s.phaseSince());
+        float turn = hud ? TotkRide.voidTurn() : (TotkRide.spin(p.getId(), partial) - net.minecraft.util.Mth.rotLerp(partial, p.yBodyRotO, p.yBodyRot)) * net.minecraft.util.Mth.DEG_TO_RAD;
+        float height = hud ? 0f : (float) (net.minecraft.util.Mth.lerp(partial, p.yo, p.getY()) - s.startY()) - TotkRide.sunk(p, partial);
+        float end = s.phase() == 5 && !hud ? tp - ((s.kind() == 1 ? com.botwclimb.common.ascend.AscendRide.LANDED_HOME : com.botwclimb.common.ascend.AscendRide.ARRIVE) - 14f) : 0f;
+        return new Move(s.since(), hud ? TotkRide.clothClock() : since, turn, height,
+                hud ? (s.kind() == 0 ? 0f : -0.8f * FASTEST) : Float.NaN, // in the void they fall all the while, though drawn in one place; going up they swim (see step)
+                hud, s.kind() == 0, TotkRide.clothSwim(p, partial, hud), s.kind() == 1 && s.phase() == 1, 0f, 0f, TotkRide.behindVoid(p), smooth(since / 8f) * (1f - smooth(end / 12f)));
+    }
+
     private static final class Cloth {
         final float[] now = new float[NY * 3], before = new float[NY * 3], shown = new float[N * 3], normals = new float[N * 3]; // now, before: the middle line
-        long ride;
+        long key;
+        float airX, airZ; // see Move
         float clock, left, turn, height, speed, last, still; // speed: how fast the rider rises (pixels a tick); last: how far they turned in the last step; still: ticks since the rider last moved; crouched: in the marker before a Return, the cape lying on their back
         boolean hud, crouched;
         float[] swim = new float[3]; // TotkRide.clothSwim
@@ -35,9 +103,9 @@ public final class TotkCloth {
 
     private static final java.util.Map<Integer, Cloth> CLOTHS = new java.util.HashMap<>();
 
-    /** Once per client tick: forgets the capes of riders whose ride is over. */
+    /** Once per client tick: forgets the capes of players whose ability is over. */
     static void tick() {
-        if (!CLOTHS.isEmpty()) CLOTHS.keySet().removeIf(id -> com.botwclimb.client.ascend.RideClient.get(id) == null);
+        if (!CLOTHS.isEmpty()) CLOTHS.keySet().removeIf(id -> source(id) == null);
     }
 
     /** Something the cape rests on: a box of the body, turned as the model is posed. Points inside are pushed out of its back. */
@@ -66,14 +134,15 @@ public final class TotkCloth {
     }
 
     /**
-     * Draws a rider's cape in place of vanilla's and says so; false if they are not riding.
+     * Draws a player's cape in place of vanilla's and says so; false if no ability of ours moves it.
      *
      * @param body the model's pose where the cape hangs from, before vanilla swings it; {@code swung} after
      */
     public static boolean draw(net.minecraft.client.model.PlayerModel<?> m, net.minecraft.client.player.AbstractClientPlayer p, float partial, org.joml.Matrix4f body, org.joml.Matrix3f normal,
                                org.joml.Matrix4f swung, com.mojang.blaze3d.vertex.VertexConsumer vc, int light, int overlay) {
-        var s = com.botwclimb.client.ascend.RideClient.get(p.getId());
-        if (s == null || s.phase() < 1) return false;
+        Source source = source(p.getId());
+        Move s = source == null ? null : source.move(p, partial);
+        if (s == null) return false;
         boolean armor = !p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty();
         // where vanilla has its cape, in the model's space
         org.joml.Matrix4f rigid = new org.joml.Matrix4f(body).invert().mul(swung);
@@ -97,29 +166,26 @@ public final class TotkCloth {
             held[i * 3 + 2] = v.z;
         }
 
-        boolean hud = TotkRide.drawingHud();
-        float clock = hud ? TotkRide.clothClock() : TotkRide.since(p.level(), partial, s.since()), tp = TotkRide.since(p.level(), partial, s.phaseSince());
-        // how the rider has turned and risen, which the cloth is left behind by
-        float turn = hud ? TotkRide.voidTurn() : (TotkRide.spin(p.getId(), partial) - net.minecraft.util.Mth.rotLerp(partial, p.yBodyRotO, p.yBodyRot)) * net.minecraft.util.Mth.DEG_TO_RAD;
-        float height = hud ? 0f : (float) (net.minecraft.util.Mth.lerp(partial, p.yo, p.getY()) - s.startY()) - TotkRide.sunk(p, partial);
+        boolean hud = s.apart();
+        float clock = s.clock(), turn = s.turn(), height = s.height();
         Cloth c = CLOTHS.get(p.getId());
-        if (c == null || c.ride != s.since()) {
+        if (c == null || c.key != s.key()) {
             CLOTHS.put(p.getId(), c = new Cloth());
-            c.ride = s.since();
+            c.key = s.key();
             for (int j = 0; j < NY; j++) for (int k = 0; k < 3; k++) c.now[j * 3 + k] = c.before[j * 3 + k] = stiff[(j * NX + NX / 2) * 3 + k];
             c.clock = clock;
             c.turn = turn;
             c.height = height;
             c.hud = hud;
         }
-        if (!TotkRide.behindVoid(p) && (clock > c.clock || c.hud != hud)) {
+        if (!s.paused() && (clock > c.clock || c.hud != hud)) {
             float time = c.hud == hud ? Math.min(clock - c.clock, 3f) : H; // the void and the world are drawn by different clocks
             float turned = c.hud == hud ? net.minecraft.util.Mth.clamp((float) Math.IEEEremainder(turn - c.turn, 2 * Math.PI), -1.2f * time - 0.05f, 1.2f * time + 0.05f) : 0f;
             float rise = c.hud == hud ? (height - c.height) * 17f / time : 0f;
             if (Math.abs(rise) > 60f) rise = 0f; // moved there, not risen
-            rise = hud ? (s.kind() == 0 ? 0f : -0.8f * FASTEST) : FASTEST * (float) Math.tanh(rise / FASTEST); // in the void they fall all the while, though drawn in one place; going up they swim (see step)
+            rise = Float.isNaN(s.fall()) ? FASTEST * (float) Math.tanh(rise / FASTEST) : s.fall();
             if (c.hud != hud) c.speed = rise; // a cut, not a jolt
-            boolean laid = c.hud && !hud && s.kind() == 0;
+            boolean laid = c.hud && !hud && s.laid();
             if (laid) { // out of the void straight into the crouch: laid on the back as it now leans, or the sudden lean would fling it up
                 for (int j = 0; j < NY; j++) {
                     v.set(0f, j * DY, 3f + 0.06f * j * DY);
@@ -133,8 +199,10 @@ public final class TotkCloth {
             c.turn = turn;
             c.height = height;
             c.hud = hud;
-            c.swim = TotkRide.clothSwim(p, partial, hud);
-            c.crouched = s.kind() == 1 && s.phase() == 1;
+            c.swim = s.swim();
+            c.crouched = s.crouched();
+            c.airX = s.airX();
+            c.airZ = s.airZ();
             c.left += time;
             int n = (int) (c.left / H);
             c.left -= n * H;
@@ -148,7 +216,7 @@ public final class TotkCloth {
                     for (int k = 0; k < 40 * STEPS; k++) step(c, solids, 0f, 0f);
                 }
                 float moved = Math.abs(neck[0] - from[0]) + Math.abs(neck[1] - from[1]) + Math.abs(neck[2] - from[2]);
-                c.still = laid || c.swim[0] == 0f && moved < 0.03f * time && Math.abs(rise) < 0.05f && Math.abs(turned) < 0.005f * time ? c.still + time : 0f;
+                c.still = laid || c.swim[0] == 0f && c.airX == 0f && c.airZ == 0f && moved < 0.03f * time && Math.abs(rise) < 0.05f && Math.abs(turned) < 0.005f * time ? c.still + time : 0f;
                 for (int k = 1; k <= n; k++) {
                     for (int q = 0; q < 3; q++) c.now[q] = net.minecraft.util.Mth.lerp((float) k / n, from[q], neck[q]);
                     step(c, solids, turned / time * H * TURN, rise); // at the speed they turn now, not all that this frame turned: frames and steps do not line up, and it would come in lumps
@@ -156,9 +224,8 @@ public final class TotkCloth {
             }
         }
 
-        // between the last two steps, and from and back to vanilla's cape at the ends of the ride
-        float end = s.phase() == 5 && !hud ? tp - ((s.kind() == 1 ? com.botwclimb.common.ascend.AscendRide.LANDED_HOME : com.botwclimb.common.ascend.AscendRide.ARRIVE) - 14f) : 0f;
-        float w = smooth(TotkRide.since(p.level(), partial, s.since()) / 8f) * (1f - smooth(end / 12f)), f = net.minecraft.util.Mth.clamp(c.left / H, 0f, 1f);
+        // between the last two steps, and from and back to vanilla's cape at the ends
+        float w = s.cloth(), f = net.minecraft.util.Mth.clamp(c.left / H, 0f, 1f);
         sheet(c, held, f);
         for (int q = 0; q < N * 3; q++) c.shown[q] = net.minecraft.util.Mth.lerp(w, stiff[q], c.shown[q]);
         mesh(c, body, normal, vc, light, overlay);
@@ -213,6 +280,8 @@ public final class TotkCloth {
         float k = c.swim[0], surge = c.swim[1], airX = 0.7f * k * c.swim[2], weight = net.minecraft.util.Mth.lerp(k, WEIGHT, 0.28f);
         airY = net.minecraft.util.Mth.lerp(k, airY, 1.6f + 0.5f * surge);
         airZ = net.minecraft.util.Mth.lerp(k, airZ, 1.3f - 0.6f * surge);
+        airX += c.airX;
+        airZ += c.airZ;
         float[] rest = c.still > (c.crouched ? 2f : 4f) ? a.clone() : null;
         float cos = (float) Math.cos(turned), sin = (float) Math.sin(turned);
         for (int q = 3; q < a.length; q += 3) {

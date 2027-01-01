@@ -335,22 +335,32 @@ public final class UltraClient {
     private static final int LINGER = 7;
     private static int stuck = -100, blip = -100;
 
-    /** How far the camera moves aside and up from its usual place behind the head, in blocks: the same place whether something is held or not. */
-    public static float[] cameraShift(float pt) {
+    private static float far = 4f;
+
+    /**
+     * Where the camera is, the same whether something is held or not: behind the player, a little up and to the right of where it usually orbits. Looking up
+     * it does not swing down behind their heels and into the grass: it stays at their back, and only looks up. Null: it is where it always is.
+     */
+    public static Vec3 cameraPlace(Vec3 eye, float pitch, float yaw, float pt) {
         float s = ClimbCamera.overShoulder(pt);
-        return new float[] {s * 0.3f, s * 0.7f};
+        if (s < 0.001f) return null;
+        Vec3 ahead = Vec3.directionFromRotation(0, yaw), right = new Vec3(-ahead.z, 0, ahead.x), at = eye.subtract(Vec3.directionFromRotation(pitch, yaw).scale(far)).add(right.scale(0.3 * s));
+        double drop = Math.max(0, far * Math.sin(-pitch * Mth.DEG_TO_RAD)), back = far * Math.cos(pitch * Mth.DEG_TO_RAD);
+        double up = drop - 0.8 * (1 - Math.exp(-drop / 0.8)), away = drop > 0 ? Math.max(0, 1.5 - back) : 0; // eased: it comes to rest there, it does not stop dead
+        return at.add(0, (0.7 + up) * s, 0).subtract(ahead.scale(away * s));
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onDistance(CalculateDetachedCameraDistanceEvent event) {
         float s = ClimbCamera.overShoulder(ClientCompat.partialTick());
         if (s > 0f) event.setDistance(event.getDistance() * Mth.lerp(s, 1f, 0.62f));
+        far = event.getDistance() * (event.getCamera().getEntity() instanceof net.minecraft.world.entity.LivingEntity e ? e.getScale() : 1f);
     }
 
-    /** Whoever is at it faces where they look. */
-    static void face(AbstractClientPlayer p) {
-        p.yBodyRot = p.yHeadRot;
-        p.yBodyRotO = p.yHeadRotO;
+    /** Whoever is at it faces where they look; {@code off}: degrees still to go. Only before a player is drawn: later the drawing is half in the old direction. */
+    static void face(AbstractClientPlayer p, float off) {
+        p.yBodyRot = p.yHeadRot + off;
+        p.yBodyRotO = p.yHeadRotO + off;
     }
 
     @EventBusSubscriber(modid = BotwClimb.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)

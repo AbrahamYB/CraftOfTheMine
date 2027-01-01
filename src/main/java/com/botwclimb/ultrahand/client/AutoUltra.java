@@ -68,6 +68,10 @@ public final class AutoUltra {
         if (t < -100) t = -10;
         t++;
         var p = mc.player;
+        if (AutoUltraPose.ON) {
+            AutoUltraPose.tick(mc, base, t);
+            return;
+        }
         if (Boolean.getBoolean("botwclimb.wheel")) {
             wheel(mc);
             return;

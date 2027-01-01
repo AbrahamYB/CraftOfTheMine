@@ -1,9 +1,12 @@
 package com.botwclimb.ultrahand.client;
 
+import com.botwclimb.BotwClimb;
 import com.botwclimb.client.ClientCompat;
 import com.botwclimb.client.PlayerJoints;
+import com.botwclimb.client.ascend.TotkCloth;
 import com.botwclimb.ultrahand.Ultrahand;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -12,6 +15,11 @@ import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import org.joml.Matrix4f;
 
 import java.util.HashMap;
@@ -26,6 +34,74 @@ public final class UltraPose {
     private static final java.util.Set<PlayerModel<?>> POSED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     /** Where the glowing arm points while something is held: {xRot, yRot}. */
     private static final Map<Integer, float[]> POINT = new HashMap<>();
+
+    /** Not the doll in the inventory, which its screen turns. */
+    private static boolean inWorld(float pt) {
+        return pt <= 1.001f && !(net.minecraft.client.Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen);
+    }
+
+    /** Each user's body and cape: {how far the body was off the view when they began, how much of the cape is cloth a tick ago, and now, when they began, how high they were}. */
+    private static final Map<Integer, float[]> WORN = new HashMap<>();
+
+    static {
+        TotkCloth.SOURCES.add(new TotkCloth.Source() {
+            @Override
+            public boolean has(int player) {
+                return WORN.containsKey(player);
+            }
+
+            @Override
+            public TotkCloth.Move move(AbstractClientPlayer p, float pt) {
+                return cape(p, pt, WORN.get(p.getId()));
+            }
+        });
+    }
+
+    /** What moves the cape of a player using Ultrahand: their turning, their rising and falling, and the air as they walk or fly. */
+    private static TotkCloth.Move cape(AbstractClientPlayer p, float pt, float[] worn) {
+        float yaw = Mth.rotLerp(pt, p.yBodyRotO, p.yBodyRot) * Mth.DEG_TO_RAD, sin = Mth.sin(yaw), cos = Mth.cos(yaw);
+        double dx = p.getX() - p.xo, dz = p.getZ() - p.zo;
+        float ahead = (float) (dz * cos - dx * sin), right = (float) (-dx * cos - dz * sin);
+        return new TotkCloth.Move(-1L - (long) worn[3], UltraClient.now(), -yaw, (float) (Mth.lerp(pt, p.yo, p.getY()) - worn[4]), Float.NaN, false, false, new float[3], false,
+                air(right), air(ahead), false, smooth(Mth.lerp(pt, worn[1], worn[2])));
+    }
+
+    /** The air past the cape (pixels a tick) at a speed over the ground (blocks a tick): never so much that it stands straight out. */
+    private static float air(float speed) {
+        return Math.abs(speed) < 0.003f ? 0f : 3.6f * (float) Math.tanh(speed * 9f / 3.6f);
+    }
+
+    @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
+    static final class Events {
+        @SubscribeEvent
+        static void tick(ClientTickEvent.Post event) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null) WORN.clear();
+            if (mc.level == null || mc.isPaused()) return;
+            for (int id : UltraClient.ACTS.keySet()) if (!WORN.containsKey(id) && mc.level.getEntity(id) instanceof AbstractClientPlayer p) begin(p);
+            WORN.entrySet().removeIf(e -> {
+                float[] w = e.getValue();
+                w[1] = w[2];
+                w[2] = Mth.clamp(w[2] + (UltraClient.ACTS.containsKey(e.getKey()) ? 0.125f : -0.1f), 0f, 1f);
+                return w[1] <= 0f && w[2] <= 0f || mc.level.getEntity(e.getKey()) == null;
+            });
+        }
+
+        /** The body is turned to the view here, before anything of the player is placed: vanilla turns it its own way every tick, toward where they walk. */
+        @SubscribeEvent
+        static void turn(RenderPlayerEvent.Pre event) {
+            UltraClient.Act a = UltraClient.ACTS.get(event.getEntity().getId());
+            if (a == null || !inWorld(event.getPartialTick()) || !(event.getEntity() instanceof AbstractClientPlayer p)) return;
+            float[] w = WORN.containsKey(p.getId()) ? WORN.get(p.getId()) : begin(p);
+            UltraClient.face(p, w[0] * (1f - smooth((UltraClient.now() - a.started) / 4f)));
+        }
+
+        private static float[] begin(AbstractClientPlayer p) {
+            float[] w = {Mth.wrapDegrees(p.yBodyRot - p.yHeadRot), 0f, 0f, UltraClient.now(), (float) p.getY()};
+            WORN.put(p.getId(), w);
+            return w;
+        }
+    }
 
     static void leave(int player, UltraClient.Act a) {
         LEFT.put(player, new float[] {a.phase, UltraClient.now()});
@@ -46,7 +122,6 @@ public final class UltraPose {
         UltraClient.Act a = UltraClient.ACTS.get(p.getId());
         float in, up;
         if (a != null) {
-            UltraClient.face(p);
             in = smooth((UltraClient.now() - a.started) / 4f);
             up = a.phase == Ultrahand.AIM ? 0f : a.phase == Ultrahand.HOLD ? smooth(a.age() / 3f) : 1f - smooth(a.age() / 5f);
             if (a.phase == Ultrahand.PULL) in *= 1f - smooth(a.age() / 6f);
@@ -121,7 +196,7 @@ public final class UltraPose {
 
         @Override
         public void render(PoseStack ps, MultiBufferSource buffer, int light, AbstractClientPlayer p, float swing, float swingAmount, float pt, float age, float yaw, float pitch) {
-            if (!UltraClient.ACTS.containsKey(p.getId()) || pt > 1.001f || net.minecraft.client.Minecraft.getInstance().screen != null && !(net.minecraft.client.Minecraft.getInstance().screen instanceof AbilityWheel)) return; // not the doll in the inventory
+            if (!UltraClient.ACTS.containsKey(p.getId()) || !inWorld(pt)) return;
             var m = getParentModel();
             LIMBS.put(p.getId(), new Limbs(at(ps, m.rightArm, false), at(ps, m.rightArm, true), at(ps, m.body, false), at(ps, m.rightLeg, false), at(ps, m.rightLeg, true),
                     at(ps, m.leftLeg, false), at(ps, m.leftLeg, true), p.getSkin().model().name().equals("SLIM"), ClientCompat.cameraPos()));
