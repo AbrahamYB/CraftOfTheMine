@@ -25,7 +25,7 @@ public final class AutoUltra {
 
     /** Which file each of our sounds turns out to be, and whether it is there. */
     private static void sounds(Minecraft mc) {
-        for (String n : "start grab hold glue stick drop opened hover choose".split(" ")) {
+        for (String n : "start aim target grab hold glue stick drop opened hover choose".split(" ")) {
             var all = mc.getSoundManager().getSoundEvent(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "ultra_" + n));
             var one = all == null ? null : all.getSound(net.minecraft.util.RandomSource.create());
             BotwClimb.LOGGER.info("AutoUltra: sound {} is {}, {}", n, one == null ? null : one.getLocation(), one != null && mc.getResourceManager().getResource(one.getPath()).isPresent() ? "there" : "MISSING");
@@ -67,9 +67,22 @@ public final class AutoUltra {
         if (wait < 160 || base == null) return;
         if (t < -100) t = -10;
         t++;
+        if (t % 20 == 0) System.out.println("FPS " + t + " " + mc.getFps());
         var p = mc.player;
+        if (t == -9 && Integer.getInteger("botwclimb.gui") != null) {
+            mc.options.guiScale().set(Integer.getInteger("botwclimb.gui"));
+            mc.resizeDisplay();
+        }
         if (AutoUltraPose.ON) {
             AutoUltraPose.tick(mc, base, t);
+            return;
+        }
+        if (Boolean.getBoolean("botwclimb.clip")) {
+            clip(mc);
+            return;
+        }
+        if (Boolean.getBoolean("botwclimb.heard")) {
+            heard(mc);
             return;
         }
         if (Boolean.getBoolean("botwclimb.wheel")) {
@@ -113,6 +126,90 @@ public final class AutoUltra {
         }
     }
 
+    /** The user's clip on a bare stone floor: aim, grab, hold it near, far and over another block, stick it there; to lay its colours beside the game's. */
+    private static void clip(Minecraft mc) {
+        var p = mc.player;
+        BlockPos floor = base.below();
+        if (t == -9) mc.getSingleplayerServer().execute(() -> {
+            ServerLevel level = mc.getSingleplayerServer().overworld();
+            for (int x = -14; x <= 14; x++) for (int z = -18; z <= 12; z++) {
+                level.setBlock(floor.offset(x, 0, z), Blocks.STONE.defaultBlockState(), 2 | 16);
+                for (int y = 1; y < 8; y++) level.setBlock(floor.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2 | 16);
+            }
+            level.setBlock(base.offset(0, 0, -5), Blocks.BARREL.defaultBlockState(), 2 | 16);
+            for (int x = 2; x < 4; x++) level.setBlock(base.offset(x, 0, -6), Blocks.OAK_PLANKS.defaultBlockState(), 2 | 16);
+        });
+        Vec3 barrel = Vec3.atCenterOf(base.offset(0, 0, -5));
+        if (t < 34) aim(p, barrel, 0.5f);
+        if (t == 0) UltraClient.toggle();
+        if (t == 24) UltraClient.press();
+        UltraClient.Act a = UltraClient.mine();
+        if (t >= 38 && a != null && a.phase == Ultrahand.HOLD) {
+            Vec3 to = t < 60 ? barrel.add(-1.6, 1.0, 0.6) : t < 85 ? barrel.add(-1.2, 2.2, -3) : t < 105 ? barrel.add(0.9, 1.2, -0.2) : Vec3.atCenterOf(base.offset(2, 1, -6)).add(0, 0.6, 0);
+            look(p, to.add(0, -Ultrahand.RISE, 0), 0.2f);
+            UltraClient.hold((float) to.add(0, -Ultrahand.RISE, 0).distanceTo(p.getEyePosition()));
+        }
+        if (t == 125) UltraClient.press();
+        if (t >= 0 && (t < 24 ? t % 10 == 8 : t < 42 || t > 124 && t < 150 || t % 8 == 4)) ClientCompat.screenshot(mc.gameDirectory, String.format("c_%03d.png", t));
+        if (t == 165) mc.stop();
+    }
+
+    /** Every sound of ours, as it is played. */
+    @SubscribeEvent
+    public static void play(net.neoforged.neoforge.client.event.sound.PlaySoundEvent event) {
+        if (ON && event.getName().startsWith("ultra_")) System.out.println("HEARD " + t + " " + event.getName());
+    }
+
+    private static void at(String what) {
+        System.out.println("DOES " + t + " " + what);
+    }
+
+    /** The user's own clip again, for its sounds: the choice opened and moved in, things aimed at one after the other, held, glued, let go, stuck. */
+    private static void heard(Minecraft mc) {
+        var p = mc.player;
+        var key = UltraClient.KEY.getKey();
+        if (t == -5) {
+            mc.getSingleplayerServer().getPlayerList().getPlayers().get(0).setData(BotwClimb.ASCEND_LEARNED, true);
+            p.setData(BotwClimb.ASCEND_LEARNED, true);
+        }
+        if (t == 0 || t == 30) {
+            at("open the choice");
+            net.minecraft.client.KeyMapping.set(key, true);
+            net.minecraft.client.KeyMapping.click(key);
+        }
+        if (mc.screen instanceof AbilityWheel w) {
+            int side = switch (t) { case 4, 12 -> 0; case 2, 8, 9, 16, 34 -> 1; default -> -1; };
+            if (side >= 0) at(side == 0 ? "point at ascend" : "point at ultrahand");
+            if (side >= 0) w.mouseMoved(side == 0 ? 0 : w.width, w.height / 2.0);
+            if (t == 20 || t == 38) {
+                at("let go");
+                w.keyReleased(key.getValue(), 0, 0);
+            }
+        }
+        Vec3 chest = Vec3.atCenterOf(base.offset(3, 0, -3)), other = Vec3.atCenterOf(base.offset(0, 1, -4));
+        if (t == 27) { at("put the hand away"); UltraClient.toggle(); }
+        if (t == 50) at("look at the chest");
+        if (t >= 44 && t < 50) look(p, p.getEyePosition().add(0, 5, -3), 1f);
+        if (t >= 50 && t < 64) aim(p, chest, 1f);
+        if (t == 64) at("look at another block");
+        if (t >= 64 && t < 78) aim(p, other, 1f);
+        if (t == 78) at("look at the sky");
+        if (t >= 78 && t < 84) look(p, p.getEyePosition().add(0, 5, -3), 1f);
+        if (t == 84) at("look at the chest");
+        if (t >= 84 && t < 100) aim(p, chest, 1f);
+        if (t == 96) { at("grab"); UltraClient.press(); }
+        UltraClient.Act a = UltraClient.mine();
+        if (t > 102 && a != null && a.phase == Ultrahand.HOLD) {
+            Vec3 to = t < 125 ? chest.add(0, 2.6, 0) : t < 150 ? Vec3.atCenterOf(base.offset(0, 4, -4)).add(0.3, 0.2, 0.1) : chest.add(0, 2.6, 0);
+            if (t == 125) at("bring it to the pile");
+            if (t == 150) at("take it from the pile");
+            look(p, to.add(0, -Ultrahand.RISE, 0), 0.3f);
+            UltraClient.hold((float) to.add(0, -Ultrahand.RISE, 0).distanceTo(p.getEyePosition()));
+        }
+        if (t == 175) { at("cancel"); UltraClient.toggle(); }
+        if (t == 215) mc.stop();
+    }
+
     /** The choice of abilities with two, three and four sides; then it is taken, and the hand comes out. */
     private static void wheel(Minecraft mc) {
         var me = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
@@ -131,16 +228,18 @@ public final class AutoUltra {
         if (t == 30) AbilityWheel.show(4, 3);
         if (t == 40) mc.setScreen(null);
         if (t == 42 || t == 60) { // held (as the keyboard would say it), then a short press
+            net.minecraft.client.KeyMapping.set(key, true);
             net.minecraft.client.KeyMapping.click(key);
             net.minecraft.client.KeyMapping.set(key, t == 42);
         }
+        if (t == 44 && mc.screen instanceof AbilityWheel w) w.mouseMoved(0, w.height / 2.0);
         if (t == 49 && mc.screen instanceof AbilityWheel w) w.mouseMoved(w.width, w.height / 2.0);
         if (t == 52 && mc.screen != null) mc.screen.keyReleased(key.getValue(), 0, 0);
         if (t == 59 || t == 66) BotwClimb.LOGGER.info("AutoUltra: at {} the hand is {}", t, UltraClient.mine() == null ? "away" : "out"); // out by the choice, away by the press
         if (t == 70) { // and a short press again: out, without the choice
             net.minecraft.client.KeyMapping.click(key);
         }
-        if (t < 40 && t % 10 == 8 || t == 48 || t == 51 || t == 54) ClientCompat.screenshot(mc.gameDirectory, String.format("w_%03d.png", t));
+        if (t < 40 && t % 10 == 8 || t == 42 || t == 43 || t == 46 || t == 48 || t == 51 || t == 53 || t == 54) ClientCompat.screenshot(mc.gameDirectory, String.format("w_%03d.png", t));
         if (t == 90) {
             BotwClimb.LOGGER.info("AutoUltra: after the choice the screen is {} and the hand is {}", mc.screen, UltraClient.mine() == null ? "away" : "out");
             mc.stop();

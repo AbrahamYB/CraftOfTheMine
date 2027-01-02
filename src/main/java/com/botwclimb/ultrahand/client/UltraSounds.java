@@ -14,7 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
-/** Ultrahand's sounds (Minecraft's own recordings, chosen in sounds.json). Each client plays them itself from the phases it is told of. */
+/** Ultrahand's sounds (sounds.json says which; a resource pack may put others in their place). Each client plays them itself from the phases it is told of. */
 final class UltraSounds {
     private UltraSounds() {}
 
@@ -34,9 +34,12 @@ final class UltraSounds {
     static void phase(Entity player, UltraClient.Act a) {
         if (player == null) return;
         if (a.phase == Ultrahand.AIM) {
-            play("start", player.getEyePosition(), 0.6f, 1f);
-            Minecraft.getInstance().getSoundManager().play(new Hum(player, a));
-        } else if (a.phase == Ultrahand.HOLD) play("grab", player.getEyePosition(), 0.6f, 1f);
+            play("start", player.getEyePosition(), 0.7f, 1f);
+            Minecraft.getInstance().getSoundManager().play(new Hum(player, a, "aim"));
+        } else if (a.phase == Ultrahand.HOLD) {
+            play("grab", player.getEyePosition(), 1f, 1f);
+            Minecraft.getInstance().getSoundManager().play(new Hum(player, a, "hold"));
+        }
     }
 
     static void glue(Vec3 at) {
@@ -47,19 +50,22 @@ final class UltraSounds {
         play("stick", Vec3.atCenterOf(pos), 0.8f, 1f);
     }
 
-    static void dropped(Entity player) {
-        if (player != null) play("drop", player.getEyePosition(), 0.5f, 1f);
+    /** A block that was let go has come down. */
+    static void landed(Vec3 at) {
+        play("drop", at, 0.5f, 1f);
     }
 
-    /** The quiet hum for as long as the hand is out. */
+    /** The quiet hum of the hand while it looks for something, and another while it holds it: one goes as the other comes. */
     private static final class Hum extends AbstractTickableSoundInstance {
         private final Entity player;
         private final UltraClient.Act act;
+        private final int phase;
 
-        Hum(Entity player, UltraClient.Act act) {
-            super(sound("hold"), SoundSource.PLAYERS, SoundInstance.createUnseededRandom());
+        Hum(Entity player, UltraClient.Act act, String name) {
+            super(sound(name), SoundSource.PLAYERS, SoundInstance.createUnseededRandom());
             this.player = player;
             this.act = act;
+            phase = act.phase;
             looping = true;
             delay = 0;
             volume = 0.01f;
@@ -68,7 +74,7 @@ final class UltraSounds {
 
         @Override
         public void tick() {
-            boolean on = UltraClient.ACTS.get(player.getId()) == act && act.phase != Ultrahand.PULL;
+            boolean on = UltraClient.ACTS.get(player.getId()) == act && act.phase == phase;
             volume += ((on ? 0.3f : 0f) - volume) * 0.15f;
             if (player.isRemoved() || !on && volume < 0.012f) {
                 stop();

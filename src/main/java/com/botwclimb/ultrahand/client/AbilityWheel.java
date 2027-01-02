@@ -56,28 +56,49 @@ public final class AbilityWheel extends Screen {
         }
     }
 
+    /** What was taken, and in how many ticks it begins: the choice is gone sooner than the ability is there. */
+    private static Ability next;
+    private static int nextIn;
+
     static void tick(Minecraft mc) {
+        if (next != null && --nextIn <= 0) {
+            Ability now = next;
+            next = null;
+            now.use();
+        }
         boolean pressed = false;
         while (UltraClient.KEY.consumeClick()) pressed = true;
         if (pressed && mc.screen == null) {
             UltraSounds.ui("opened", 0.2f);
-            mc.setScreen(new AbilityWheel(Ability.values()));
+            boolean held = UltraClient.KEY.isDown(); // asked before: a screen lets go of every key
+            AbilityWheel wheel = new AbilityWheel(Ability.values());
+            mc.setScreen(wheel);
+            if (!held) wheel.take(); // a tap shorter than a tick: its release has already been
         }
     }
 
     // ------------------------------------------------------------------------------------------------ the screen
 
-    private static final int PANEL = 0xE61C1E1B, PICKED = 0xFF00BFFF, TAKEN = 0xFFDDEFEE, EDGE = 0xFFFFF29A, POINTER = 0xFFFFEB6E;
-    private static final float DEEP = 31f, GAP = 1.3f;
+    // Every length here is a pixel of the original at 1080 lines, measured in it, whatever the screen and the GUI scale are.
+    private static final int PANEL = 0xB8000000, RIM = 0x21FFFFFF, CURRENT = 0xD90A4A66, PICKED = 0xFF00C5FF, TAKEN = 0xFFC2E5EB, EDGE = 0xFFFDDC3C, EDGE_PALE = 0xFFFDFC91, CREAM = 0xFFFFFFF0;
+    /** Nearer to the middle than this the pointer rests. */
+    private static final float REST = 36f;
+    private static final float IN = 110f, OUT = 246f, GAP = 6.3f, ICON = 181f, REACH = 162f;
+
+    /** What was used last: the choice opens on it, so letting go at once is it again, and nothing is heard until another one is pointed at. */
+    private static Ability last = Ability.ULTRAHAND;
 
     private final Ability[] all;
     private Ability picked;
-    private float px, py, opened;
+    private float px, py;
+    private final long opened = net.minecraft.Util.getMillis();
+    private long takenAt, pickedAt = opened;
     private int taken = -1;
 
     AbilityWheel(Ability[] all) {
         super(Component.translatable("gui.botwclimb.ability"));
         this.all = all;
+        picked = last;
     }
 
     @Override
@@ -95,13 +116,18 @@ public final class AbilityWheel extends Screen {
         return false;
     }
 
-    private int middleY() {
-        return height / 2 - 11;
+    /** Pixels of the original to one of the GUI's. */
+    private float unit() {
+        return height / 1080f;
     }
 
-    /** How far from the middle the panels begin: three or four long sides would sit too far out where eight short ones do. */
+    private float middleY() {
+        return height / 2f - 88f * unit();
+    }
+
+    /** How far from the middle the panels begin: three or four straight sides would sit too far out where eight short ones do. */
     private float inner() {
-        return all.length == 3 ? 19f : all.length == 4 ? 27f : 33f;
+        return all.length == 3 ? 76f : all.length == 4 ? 96f : IN;
     }
 
     /** The way to a panel. The first two stay left and right whatever comes with them: a third goes under them (a triangle on its base), a fourth over them. */
@@ -114,24 +140,46 @@ public final class AbilityWheel extends Screen {
         };
     }
 
-    /** A panel's corners, from the middle of the choice: inner, inner, outer, outer (x, y each). */
-    private float[] corners(int i) {
-        float a = angle(i), cos = Mth.cos(a), sin = Mth.sin(a), half = Mth.PI / (all.length <= 2 ? 8 : all.length), in = inner(), out = in + DEEP, cut = GAP / Mth.cos(half);
-        float hi = in * (float) Math.tan(half) - cut, ho = out * (float) Math.tan(half) - cut;
-        return new float[] {cos * in + sin * hi, sin * in - cos * hi, cos * in - sin * hi, sin * in + cos * hi, cos * out - sin * ho, sin * out + cos * ho, cos * out + sin * ho, sin * out - cos * ho};
+    /**
+     * The line round a panel, so far outside its edge on the side of the middle, on the far side and on the two flanks: first along the inside,
+     * then back along the outside. Two panels (and five or more) are pieces of a ring, three and four have straight sides.
+     */
+    private float[] outline(int i, float near, float far, float by) {
+        boolean ring = all.length <= 2 || all.length > 4;
+        float a = angle(i), half = Mth.PI / (all.length <= 2 ? 8 : all.length), in = inner() - near, out = inner() + OUT - IN + far, gap = GAP - by;
+        int n = ring ? 12 : 1;
+        float[] p = new float[4 * (n + 1)];
+        for (int k = 0; k <= n; k++) {
+            float t = 2f * k / n - 1f;
+            for (int side = 0; side < 2; side++) {
+                float r = side == 0 ? in : out - (far > 8f && ring && (k == 0 || k == n) ? 4f : 0f), x, y; // the picked one's corners are round
+                if (ring) {
+                    float w = t * (half - (float) Math.asin(gap / r));
+                    x = r * Mth.cos(w);
+                    y = r * Mth.sin(w);
+                } else {
+                    x = r;
+                    y = t * (r * (float) Math.tan(half) - gap / Mth.cos(half));
+                }
+                int at = side == 0 ? k * 2 : p.length - 2 - k * 2;
+                p[at] = x * Mth.cos(a) - y * Mth.sin(a);
+                p[at + 1] = x * Mth.sin(a) + y * Mth.cos(a);
+            }
+        }
+        return p;
     }
 
     @Override
     public void mouseMoved(double x, double y) {
         if (taken >= 0) return;
-        px = (float) x - width / 2f;
-        py = (float) y - middleY();
-        float far = Mth.sqrt(px * px + py * py), most = inner() + 9f;
+        px = ((float) x - width / 2f) / unit();
+        py = ((float) y - middleY()) / unit();
+        float far = Mth.sqrt(px * px + py * py), most = inner() + REACH - IN;
         if (far > most) {
             px *= most / far;
             py *= most / far;
         }
-        if (far < 9f) return; // back in the middle: what was picked stays picked
+        if (far < REST) return; // back in the middle: what was picked stays picked
         Ability to = null;
         float best = -2f;
         for (int i = 0; i < all.length; i++) {
@@ -141,7 +189,10 @@ public final class AbilityWheel extends Screen {
                 to = all[i];
             }
         }
-        if (to != picked) UltraSounds.ui("hover", 0.3f);
+        if (to != picked) {
+            UltraSounds.ui("hover", 0.3f);
+            pickedAt = net.minecraft.Util.getMillis();
+        }
         picked = to;
     }
 
@@ -178,107 +229,192 @@ public final class AbilityWheel extends Screen {
             return;
         }
         taken = 0;
+        last = picked;
+        takenAt = net.minecraft.Util.getMillis();
         UltraSounds.ui("choose", 0.5f);
     }
 
     @Override
     public void tick() {
         if (minecraft.player == null || !minecraft.player.isAlive()) onClose();
-        else if (taken >= 0 && ++taken > 2) { // it shines for a moment first
+        else if (taken >= 0 && ++taken > 1) { // it shines for a moment first
             onClose();
-            picked.use();
+            next = picked;
+            nextIn = 3;
         }
     }
 
+    /** Only a light blur, which comes on in an eighth of a second: the world stays as bright as it was. */
     @Override
     public void renderBackground(GuiGraphics g, int mx, int my, float pt) {
-        renderBlurredBackground(pt); // only the blur: the world stays bright
+        var how = minecraft.options.menuBackgroundBlurriness();
+        int theirs = how.get(), ours = Math.min(theirs, Mth.clamp(Math.round(BLUR * minecraft.getWindow().getHeight() / 1080f * Math.min(1f, 0.4f + 0.6f * (net.minecraft.Util.getMillis() - opened) / 130f)), 1, 10));
+        if (theirs < 1) return;
+        how.set(ours);
+        renderBlurredBackground(pt);
+        how.set(theirs);
     }
+
+    private static final float BLUR = 2f;
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         renderBackground(g, mx, my, pt);
-        opened = Math.min(1f, opened + minecraft.getTimer().getRealtimeDeltaTicks() / 2f);
+        long now = net.minecraft.Util.getMillis();
+        float beat = 0.5f + 0.5f * Mth.cos((now - pickedAt) * Mth.TWO_PI / 1333f); // pale as it is picked
+        int edge = net.minecraft.util.FastColor.ARGB32.lerp(beat, EDGE, EDGE_PALE);
         ClientCompat.pushPose(g);
         ClientCompat.translate(g, width / 2f, middleY(), 0f);
-        float grow = 0.88f + 0.12f * opened;
-        ClientCompat.scale(g, grow, grow);
-        GuiShapes.begin(g);
-        var m = GuiShapes.pose(g);
+        ClientCompat.scale(g, unit(), unit());
         float low = 0f;
-        for (int i = 0; i < all.length; i++) {
-            float[] c = corners(i);
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < all.length; i++) { // the picked one over the others
             boolean on = all[i] == picked && all[i].known();
-            int fill = on ? taken >= 0 ? TAKEN : PICKED : PANEL;
-            GuiShapes.quad(m, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], fill);
-            if (on) edge(m, c);
-            low = Math.max(low, Math.max(Math.max(c[1], c[3]), Math.max(c[5], c[7])));
+            if (on != (pass == 1)) continue;
+            float[] whole = outline(i, 0f, 0f, 0f);
+            for (int k = 1; k < whole.length; k += 2) low = Math.max(low, whole[k]);
+            if (!on) {
+                fill(whole, all[i] == last && all[i].known() && all.length > 1 ? CURRENT : PANEL);
+                band(outline(i, -2.5f, -2.5f, -2.5f), outline(i, -4.5f, -4.5f, -4.5f), RIM, RIM);
+                soft(whole, outline(i, 0.8f, 0.8f, 0.8f), PANEL);
+                continue;
+            }
+            int blue = taken < 0 ? PICKED : net.minecraft.util.FastColor.ARGB32.lerp(Mth.clamp((now - takenAt) / 130f, 0f, 1f), TAKEN, PICKED);
+            float[] in = outline(i, -8f, 6f, -2.5f), out = outline(i, 0f, 15f, 6.5f);
+            band(out, outline(i, 11f, 26f, 17f), edge & 0xFFFFFF | 0x60000000, edge & 0xFFFFFF); // it glows
+            fill(in, blue);
+            band(in, outline(i, -16f, -2f, -10f), edge & 0xFFFFFF | 0x60000000, edge & 0xFFFFFF);
+            band(in, out, edge, edge);
+            soft(out, outline(i, 0.8f, 15.8f, 7.3f), edge);
         }
-        pointer(m);
-        GuiShapes.end();
-        float px = Math.max(1, Math.round(1.2f * (float) minecraft.getWindow().getGuiScale())) / (float) minecraft.getWindow().getGuiScale(); // an icon's pixel, whole on the screen
+        draw(g);
+        ClientCompat.popPose(g);
+
+        // the icons and the words, on whole pixels of the screen
+        float gui = (float) minecraft.getWindow().getGuiScale(), k = minecraft.getWindow().getHeight() / 1080f;
+        int mid = Math.round(middleY() * gui), centre = minecraft.getWindow().getWidth() / 2, dot = Math.max(1, Math.round(4f * k));
+        ClientCompat.pushPose(g);
+        ClientCompat.scale(g, 1f / gui, 1f / gui);
         for (int i = 0; i < all.length; i++) {
             Ability a = all[i];
-            float at = inner() + DEEP / 2f, size = a == Ability.ULTRAHAND ? Math.min(px, 1f) : px;
+            float at = (inner() + ICON - IN) * k;
             ClientCompat.pushPose(g);
-            ClientCompat.translate(g, Mth.cos(angle(i)) * at - a.w * size / 2f, Mth.sin(angle(i)) * at - a.h * size / 2f, 0f);
-            ClientCompat.scale(g, size, size);
+            ClientCompat.translate(g, Math.round(centre + Mth.cos(angle(i)) * at - a.w * dot / 2f), Math.round(mid + Mth.sin(angle(i)) * at - a.h * dot / 2f), 0f);
+            ClientCompat.scale(g, dot, dot);
             if (!a.known()) g.setColor(0.45f, 0.45f, 0.45f, 1f);
             ClientCompat.blit(g, a.icon, 0, 0, a.w, a.h, 0, 0, a.w, a.h, a.w, a.h);
             g.setColor(1f, 1f, 1f, 1f);
             ClientCompat.popPose(g);
         }
-        words(g, (int) low);
+        words(g, centre, mid + Math.round((low + 42f) * k), k);
         ClientCompat.popPose(g);
-    }
-
-    private void words(GuiGraphics g, int low) {
-        if (picked != null) {
-            String name = picked.label.getString().toUpperCase(java.util.Locale.ROOT);
-            ClientCompat.pushPose(g);
-            ClientCompat.translate(g, 0f, low + 9f, 0f);
-            ClientCompat.scale(g, 1.5f, 1.5f);
-            g.drawString(font, name, -font.width(name) / 2, 0, 0xFFFFFFFF, true);
-            ClientCompat.popPose(g);
-        }
+        g.flush();
         ClientCompat.pushPose(g);
-        ClientCompat.translate(g, 0f, low + 28f, 0f);
-        ClientCompat.scale(g, 0.75f, 0.75f);
-        if (picked != null && !picked.known()) {
-            g.drawCenteredString(font, Component.translatable("gui.botwclimb.ability.unknown"), 0, 0, 0xFFE0E0E0);
-        } else {
-            Component select = Component.translatable("gui.botwclimb.ability.select"), back = Component.translatable("gui.botwclimb.ability.back"), key = UltraClient.KEY.getTranslatedKeyMessage();
-            int box = Math.max(12, font.width(key) + 6), x = -(font.width(select) + 3 + box + 20 + font.width(back) + 3 + 12) / 2;
-            g.drawString(font, select, x, 0, 0xFFFFFFFF, true);
-            x += font.width(select) + 3;
-            g.fill(x, -2, x + box, 10, 0xFFF5F5F5);
-            g.drawString(font, key, x + (box - font.width(key) + 1) / 2, 0, 0xFF1E1E1E, false);
-            x += box + 20;
-            g.drawString(font, back, x, 0, 0xFFFFFFFF, true);
-            x += font.width(back) + 3;
-            g.fill(x, -2, x + 12, 10, 0xFFF5F5F5);
-            UltraHud.mouse(g, x + 3, -1, true, 0xFF000000);
-        }
+        ClientCompat.translate(g, width / 2f, middleY(), 0f);
+        ClientCompat.scale(g, unit(), unit());
+        pointer(edge);
+        draw(g);
         ClientCompat.popPose(g);
     }
 
-    private static void edge(org.joml.Matrix4f m, float[] c) {
-        for (int k = 0; k < 4; k++) line(m, c[k * 2], c[k * 2 + 1], c[(k * 2 + 2) % 8], c[(k * 2 + 3) % 8], 0.55f, EDGE);
+    private static void draw(GuiGraphics g) {
+        GuiShapes.begin(g);
+        GuiShapes.quads(GuiShapes.pose(g), QUADS, COLOURS);
+        GuiShapes.end();
+        QUADS.clear();
+        COLOURS.clear();
     }
 
-    private static void line(org.joml.Matrix4f m, float x0, float y0, float x1, float y1, float half, int rgb) {
+    /** The name, and under it the two controls. */
+    private void words(GuiGraphics g, int x, int y, float k) {
+        if (picked != null) {
+            int big = UltraHud.text(26f);
+            UltraHud.say(g, picked.label, x - UltraHud.wide(picked.label, big) / 2, y, big, CREAM, true);
+        }
+        y += Math.round(69f * k);
+        int small = UltraHud.text(17f);
+        if (picked != null && !picked.known()) {
+            Component how = Component.translatable("gui.botwclimb.ability.unknown");
+            UltraHud.say(g, how, x - UltraHud.wide(how, small) / 2, y, small, CREAM, true);
+            return;
+        }
+        Component select = Component.translatable("gui.botwclimb.ability.select"), back = Component.translatable("gui.botwclimb.ability.back"), key = UltraClient.KEY.getTranslatedKeyMessage();
+        int gap = Math.round(10f * k), apart = Math.round(72f * k), a = UltraHud.wide(select, small), b = UltraHud.wide(back, small), c = UltraHud.keyWide(UltraClient.KEY), d = UltraHud.keyWide(null);
+        x -= (a + b + c + d + 2 * gap + apart) / 2;
+        UltraHud.say(g, select, x, y, small, CREAM, true);
+        x += a + gap;
+        UltraHud.key(g, UltraClient.KEY, x, y);
+        x += c + apart;
+        UltraHud.say(g, back, x, y, small, CREAM, true);
+        UltraHud.disc(g, x + b + gap + d / 2f, y, 14.3f * k, CREAM);
+        UltraHud.mouse(g, x + b + gap + d / 2f, y, Math.max(1, Math.round(2f * k)), true, 0xFF000000);
+    }
+
+    private static final java.util.List<float[]> QUADS = new java.util.ArrayList<>();
+    private static final java.util.List<int[]> COLOURS = new java.util.ArrayList<>();
+
+    private static void quad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, int c0, int c1, int c2, int c3) {
+        QUADS.add(new float[] {x0, y0, x1, y1, x2, y2, x3, y3});
+        COLOURS.add(new int[] {c0, c1, c2, c3});
+    }
+
+    private static void fill(float[] p, int rgb) {
+        int n = p.length;
+        for (int k = 0; k + 3 < n / 2; k += 2) quad(p[k], p[k + 1], p[k + 2], p[k + 3], p[n - 4 - k], p[n - 3 - k], p[n - 2 - k], p[n - 1 - k], rgb, rgb, rgb, rgb);
+    }
+
+    /** Between two lines round, from one colour to the other. */
+    private static void band(float[] a, float[] b, int ca, int cb) {
+        int n = a.length;
+        for (int k = 0; k < n; k += 2) quad(a[k], a[k + 1], a[(k + 2) % n], a[(k + 3) % n], b[(k + 2) % n], b[(k + 3) % n], b[k], b[k + 1], ca, ca, cb, cb);
+    }
+
+    /** A smooth edge. */
+    private static void soft(float[] a, float[] b, int rgb) {
+        band(a, b, rgb, rgb & 0xFFFFFF);
+    }
+
+    private static void line(float x0, float y0, float x1, float y1, float half, int rgb) {
         float dx = x1 - x0, dy = y1 - y0, len = Mth.sqrt(dx * dx + dy * dy);
         if (len < 0.01f) return;
         dx *= half / len;
         dy *= half / len;
-        GuiShapes.quad(m, x0 - dx + dy, y0 - dy - dx, x0 - dx - dy, y0 - dy + dx, x1 + dx - dy, y1 + dy + dx, x1 + dx + dy, y1 + dy - dx, rgb);
+        quad(x0 + dy, y0 - dx, x0 - dy, y0 + dx, x1 - dy, y1 + dx, x1 + dy, y1 - dx, rgb, rgb, rgb, rgb);
+        float e = 0.8f / half;
+        for (int s = -1; s <= 1; s += 2)
+            quad(x0 + s * dy, y0 - s * dx, x1 + s * dy, y1 - s * dx, x1 + s * dy * (1 + e), y1 - s * dx * (1 + e), x0 + s * dy * (1 + e), y0 - s * dx * (1 + e), rgb, rgb, rgb & 0xFFFFFF, rgb & 0xFFFFFF);
     }
 
-    /** A yellow square: in the middle, or at the end of a line that points at what is picked. */
-    private void pointer(org.joml.Matrix4f m) {
-        float s = 3.2f;
-        line(m, 0f, 0f, px, py, 0.6f, POINTER);
-        GuiShapes.quad(m, px - s, py - s, px - s, py + s, px + s, py + s, px + s, py - s, POINTER);
+    /** At rest a dot in a ring; pushed toward something an arrow head on a line from the middle. */
+    private void pointer(int rgb) {
+        float far = Mth.sqrt(px * px + py * py);
+        if (far < REST) {
+            float[] hole = round(px, py, 8f), in = round(px, py, 10f), out = round(px, py, 13.6f);
+            band(hole, in, 0x90201800, 0x90201800);
+            band(round(px, py, 0.01f), hole, rgb, rgb);
+            band(in, out, rgb, rgb);
+            soft(out, round(px, py, 14.4f), rgb);
+            return;
+        }
+        float x = px / far, y = py / far, tip = far + 18f, base = far - 10f;
+        line(0f, 0f, x * (base - 6f), y * (base - 6f), 0.9f, rgb);
+        float[] whole = head(x, y, tip, base, 18f), hole = head(x, y, tip - 8.5f, base + 4f, 11f), core = head(x, y, tip - 12.5f, base + 6.5f, 7f);
+        band(whole, hole, rgb, rgb);
+        soft(whole, head(x, y, tip + 1.6f, base - 0.8f, 19.2f), rgb);
+        band(hole, core, 0x90201800, 0x90201800);
+        quad(core[0], core[1], core[2], core[3], core[4], core[5], core[4], core[5], rgb, rgb, rgb, rgb);
+    }
+
+    private static float[] head(float x, float y, float tip, float base, float half) {
+        return new float[] {x * tip, y * tip, x * base - y * half, y * base + x * half, x * base + y * half, y * base - x * half};
+    }
+
+    private static float[] round(float x, float y, float r) {
+        float[] p = new float[64];
+        for (int k = 0; k < 32; k++) {
+            p[k * 2] = x + r * Mth.cos(k * Mth.TWO_PI / 32);
+            p[k * 2 + 1] = y + r * Mth.sin(k * Mth.TWO_PI / 32);
+        }
+        return p;
     }
 
     /** The test client's scene: another number of sides (the abilities there are, repeated). */
@@ -288,6 +424,6 @@ public final class AbilityWheel extends Screen {
         for (int i = 0; i < sides; i++) all[i] = Ability.values()[i % Ability.values().length];
         var s = new AbilityWheel(all);
         mc.setScreen(s);
-        if (point >= 0) s.mouseMoved(s.width / 2f + 60 * Mth.cos(s.angle(point)), s.middleY() + 60 * Mth.sin(s.angle(point)));
+        if (point >= 0) s.mouseMoved(s.width / 2f + s.width * Mth.cos(s.angle(point)), s.middleY() + s.width * Mth.sin(s.angle(point)));
     }
 }

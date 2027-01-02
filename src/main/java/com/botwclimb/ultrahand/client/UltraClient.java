@@ -92,6 +92,8 @@ public final class UltraClient {
     static final java.util.List<Stuck> STUCK = new java.util.ArrayList<>();
     /** Lifted blocks that have been let go: drawn by us until they are blocks again. */
     static final Map<Integer, BlockState> LOOSE = new HashMap<>();
+    /** Where each of them was last seen: there it lands. */
+    private static final Map<Integer, Vec3> FALLING = new HashMap<>();
     private static int clock;
     private static float dist;
     private static int turn, tip;
@@ -122,10 +124,7 @@ public final class UltraClient {
                 if (mc.player != null && p.player() == mc.player.getId()) stuck = clock;
                 STUCK.add(new Stuck(p.pos(), p.side(), Block.stateById(p.state()), clock));
                 UltraSounds.stuck(p.pos());
-            } else if (a != null && a.phase >= Ultrahand.HOLD) {
-                if (p.entity() != 0) LOOSE.put(p.entity(), Block.stateById(p.state()));
-                UltraSounds.dropped(mc.level.getEntity(p.player()));
-            }
+            } else if (a != null && a.phase >= Ultrahand.HOLD && p.entity() != 0) LOOSE.put(p.entity(), Block.stateById(p.state()));
             if (a != null) UltraPose.leave(p.player(), a);
             return;
         }
@@ -160,7 +159,7 @@ public final class UltraClient {
         if (a.phase != Ultrahand.HOLD) return;
         if (p.side() != null && (a.side == null || !a.glue.equals(p.glue()) || a.side != p.side())) {
             if (a.side == null) a.glueSince = clock;
-            if (a.side == null && clock - blip > 8) { // not at every block it passes
+            if (a.side == null && clock - blip > 8 && a.age() > 10) { // not at every block it passes, nor for what it lay against when it was grabbed
                 UltraSounds.glue(a.at);
                 blip = clock;
             }
@@ -218,6 +217,7 @@ public final class UltraClient {
         if (mc.level == null || mc.player == null) {
             ACTS.clear();
             LOOSE.clear();
+            FALLING.clear();
             STUCK.clear();
             ClimbCamera.shoulder = false;
             return;
@@ -225,7 +225,13 @@ public final class UltraClient {
         if (mc.isPaused()) return;
         clock++;
         for (Act each : ACTS.values()) each.step();
-        LOOSE.keySet().removeIf(id -> mc.level.getEntity(id) == null);
+        for (int id : LOOSE.keySet()) if (mc.level.getEntity(id) != null) FALLING.put(id, mc.level.getEntity(id).position());
+        LOOSE.keySet().removeIf(id -> {
+            if (mc.level.getEntity(id) != null) return false;
+            Vec3 at = FALLING.remove(id);
+            if (at != null) UltraSounds.landed(at);
+            return true;
+        });
         ACTS.keySet().removeIf(id -> mc.level.getEntity(id) == null);
         STUCK.removeIf(s -> clock - s.since > 70);
         AbilityWheel.tick(mc);
@@ -237,7 +243,9 @@ public final class UltraClient {
         while (mc.options.keyAttack.consumeClick()) if (mc.screen == null) ask(UltraNet.STOP, BlockPos.ZERO);
         while (mc.options.keyUse.consumeClick()) if (mc.screen == null) press();
         aim(mc, a);
+        aimed(a);
         UltraWorld.scan(mc, clock);
+        UltraField.look(mc, clock);
     }
 
     /** Finds what is under the crosshair, if it is in reach: a block, or something alive in front of it. */
@@ -252,6 +260,21 @@ public final class UltraClient {
         a.prey = alive == null ? null : alive.getEntity();
         if (a.prey != null || hit.getType() == HitResult.Type.MISS || Vec3.atCenterOf(hit.getBlockPos()).distanceTo(eye) > Ultrahand.REACH) return;
         if (Ultrahand.movable(mc.level.getBlockState(hit.getBlockPos()), mc.level, hit.getBlockPos())) a.target = hit.getBlockPos();
+    }
+
+    /** What the last {@link UltraSounds} "target" was for, and when. */
+    private static Object heard;
+    private static int heardAt = -100;
+
+    /** Each new thing the crosshair comes to is heard, once; swept over many, not every one of them, but always the one it stops at. */
+    private static void aimed(Act a) {
+        Object to = a.phase != Ultrahand.AIM ? null : a.prey != null ? a.prey : a.target;
+        if (to == null) heard = null;
+        else if (!to.equals(heard) && clock - heardAt >= 3) {
+            heard = to;
+            heardAt = clock;
+            UltraSounds.ui("target", 0.3f);
+        }
     }
 
     @SubscribeEvent
@@ -347,7 +370,7 @@ public final class UltraClient {
         Vec3 ahead = Vec3.directionFromRotation(0, yaw), right = new Vec3(-ahead.z, 0, ahead.x), at = eye.subtract(Vec3.directionFromRotation(pitch, yaw).scale(far)).add(right.scale(0.3 * s));
         double drop = Math.max(0, far * Math.sin(-pitch * Mth.DEG_TO_RAD)), back = far * Math.cos(pitch * Mth.DEG_TO_RAD);
         double up = drop - 0.8 * (1 - Math.exp(-drop / 0.8)), away = drop > 0 ? Math.max(0, 1.5 - back) : 0; // eased: it comes to rest there, it does not stop dead
-        return at.add(0, (0.7 + up) * s, 0).subtract(ahead.scale(away * s));
+        return at.add(0, (0.95 + up) * s, 0).subtract(ahead.scale(away * s));
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)

@@ -11,8 +11,10 @@
   "ultra_hold": {"subtitle": "subtitles.botwclimb.ultra_hold", "sounds": [{"name": "minecraft:block.beacon.ambient", "type": "event"}]},
   "ultra_glue": {"subtitle": "subtitles.botwclimb.ultra_glue", "sounds": [{"name": "minecraft:block.honey_block.slide", "type": "event"}]},
   "ultra_stick": {"subtitle": "subtitles.botwclimb.ultra_stick", "sounds": [{"name": "minecraft:block.end_portal_frame.fill", "type": "event"}]},
-  "ultra_drop": {"subtitle": "subtitles.botwclimb.ultra_drop", "sounds": [{"name": "minecraft:block.beacon.deactivate", "type": "event"}]},
+  "ultra_drop": {"subtitle": "subtitles.botwclimb.ultra_drop", "sounds": [{"name": "minecraft:block.stone.place", "type": "event"}]},
   "ultra_opened": {"sounds": [{"name": "minecraft:item.spyglass.use", "type": "event"}]},
+  "ultra_target": { "sounds": [{ "name": "minecraft:block.amethyst_block.chime", "type": "event" }] },
+  "ultra_aim": { "sounds": [{ "name": "minecraft:block.beacon.ambient", "type": "event" }] },
   "ultra_hover": {"sounds": [{"name": "minecraft:item.spyglass.stop_using", "type": "event"}]},
   "ultra_choose": {"sounds": [{"name": "minecraft:ui.button.click", "type": "event"}]}
 }

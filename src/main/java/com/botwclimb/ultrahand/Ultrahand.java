@@ -494,11 +494,7 @@ public final class Ultrahand {
         if (!e.onGround()) return;
         BlockPos at = BlockPos.containing(middle(e));
         BlockState s = e.getPersistentData().contains(LIES) ? NbtUtils.readBlockState(level.holderLookup(Registries.BLOCK), e.getPersistentData().getCompound(LIES)) : e.getBlockState();
-        for (int up = 0; up < 3; up++) if (fits(level, at.above(up), s, e) && place(level, at.above(up), s, e, null, Direction.UP)) {
-            var sound = e.getBlockState().getSoundType(level, at, e);
-            level.playSound(null, at, sound.getPlaceSound(), net.minecraft.sounds.SoundSource.BLOCKS, (sound.getVolume() + 1f) / 2f, sound.getPitch() * 0.8f);
-            return;
-        }
+        for (int up = 0; up < 3; up++) if (fits(level, at.above(up), s, e) && place(level, at.above(up), s, e, null, Direction.UP)) return; // each client hears it land by itself
         ItemStack drop = new ItemStack(e.getBlockState().getBlock()); // no room for a block here: it becomes an item, still holding what was inside
         if (e.blockData != null && level.getBlockEntity(at) == null && e.getBlockState().getBlock() instanceof net.minecraft.world.level.block.EntityBlock maker) {
             var be = maker.newBlockEntity(at, e.getBlockState());

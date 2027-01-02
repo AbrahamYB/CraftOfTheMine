@@ -251,6 +251,17 @@ public final class GuiShapes {
         com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(buf.buildOrThrow());
     }
 
+    /** Many quads in one go: each x y four times in order round it, then its four colours. */
+    public static void quads(Matrix4f m, java.util.List<float[]> all, java.util.List<int[]> colours) {
+        if (all.isEmpty()) return;
+        var buf = com.mojang.blaze3d.vertex.Tesselator.getInstance().begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS, com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR);
+        for (int i = 0; i < all.size(); i++) {
+            float[] q = all.get(i);
+            for (int k : order(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7])) buf.addVertex(m, q[k * 2], q[k * 2 + 1], 0f).setColor(colours.get(i)[k]);
+        }
+        com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(buf.buildOrThrow());
+    }
+
     public static void end() {
         com.mojang.blaze3d.systems.RenderSystem.disableBlend();
     }
