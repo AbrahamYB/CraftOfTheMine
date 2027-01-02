@@ -90,7 +90,8 @@ public final class AbilityWheel extends Screen {
 
     private final Ability[] all;
     private Ability picked;
-    private float px, py;
+    private float px, py; // the pointer, from the middle
+    private double lastX = Double.NaN, lastY;
     private final long opened = net.minecraft.Util.getMillis();
     private long takenAt, pickedAt = opened;
     private int taken = -1;
@@ -103,7 +104,8 @@ public final class AbilityWheel extends Screen {
 
     @Override
     protected void init() {
-        GLFW.glfwSetInputMode(ClientCompat.windowHandle(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN); // the yellow pointer stands for it
+        GLFW.glfwSetInputMode(ClientCompat.windowHandle(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED); // the yellow pointer stands for it; held like this it never runs into the edge of the window
+        lastX = Double.NaN;
     }
 
     @Override
@@ -116,13 +118,18 @@ public final class AbilityWheel extends Screen {
         return false;
     }
 
-    /** Pixels of the original to one of the GUI's. */
+    /** Pixels of the original to one of the GUI's. From the window itself: the GUI's own size is rounded up when the window does not divide by its scale. */
     private float unit() {
-        return height / 1080f;
+        return minecraft.getWindow().getHeight() / (float) minecraft.getWindow().getGuiScale() / 1080f;
+    }
+
+    /** The middle of the window: that of the wheel, and where the pointer starts. */
+    private float middleX() {
+        return minecraft.getWindow().getWidth() / (float) minecraft.getWindow().getGuiScale() / 2f;
     }
 
     private float middleY() {
-        return height / 2f - 88f * unit();
+        return minecraft.getWindow().getHeight() / (float) minecraft.getWindow().getGuiScale() / 2f;
     }
 
     /** How far from the middle the panels begin: three or four straight sides would sit too far out where eight short ones do. */
@@ -169,11 +176,19 @@ public final class AbilityWheel extends Screen {
         return p;
     }
 
+    /** Only how far the mouse has moved counts: where the system lets the cursor out when a screen opens is not always the middle. */
     @Override
     public void mouseMoved(double x, double y) {
+        if (!Double.isNaN(lastX)) point(px + (float) (x - lastX) / unit(), py + (float) (y - lastY) / unit());
+        lastX = x;
+        lastY = y;
+    }
+
+    /** Puts the pointer so far from the middle. */
+    void point(float x, float y) {
         if (taken >= 0) return;
-        px = ((float) x - width / 2f) / unit();
-        py = ((float) y - middleY()) / unit();
+        px = x;
+        py = y;
         float far = Mth.sqrt(px * px + py * py), most = inner() + REACH - IN;
         if (far > most) {
             px *= most / far;
@@ -264,7 +279,7 @@ public final class AbilityWheel extends Screen {
         float beat = 0.5f + 0.5f * Mth.cos((now - pickedAt) * Mth.TWO_PI / 1333f); // pale as it is picked
         int edge = net.minecraft.util.FastColor.ARGB32.lerp(beat, EDGE, EDGE_PALE);
         ClientCompat.pushPose(g);
-        ClientCompat.translate(g, width / 2f, middleY(), 0f);
+        ClientCompat.translate(g, middleX(), middleY(), 0f);
         ClientCompat.scale(g, unit(), unit());
         float low = 0f;
         for (int pass = 0; pass < 2; pass++) for (int i = 0; i < all.length; i++) { // the picked one over the others
@@ -291,7 +306,7 @@ public final class AbilityWheel extends Screen {
 
         // the icons and the words, on whole pixels of the screen
         float gui = (float) minecraft.getWindow().getGuiScale(), k = minecraft.getWindow().getHeight() / 1080f;
-        int mid = Math.round(middleY() * gui), centre = minecraft.getWindow().getWidth() / 2, dot = Math.max(1, Math.round(4f * k));
+        int mid = Math.round(minecraft.getWindow().getHeight() / 2f), centre = Math.round(minecraft.getWindow().getWidth() / 2f), dot = Math.max(1, Math.round(4f * k));
         ClientCompat.pushPose(g);
         ClientCompat.scale(g, 1f / gui, 1f / gui);
         for (int i = 0; i < all.length; i++) {
@@ -309,7 +324,7 @@ public final class AbilityWheel extends Screen {
         ClientCompat.popPose(g);
         g.flush();
         ClientCompat.pushPose(g);
-        ClientCompat.translate(g, width / 2f, middleY(), 0f);
+        ClientCompat.translate(g, middleX(), middleY(), 0f);
         ClientCompat.scale(g, unit(), unit());
         pointer(edge);
         draw(g);
@@ -345,8 +360,7 @@ public final class AbilityWheel extends Screen {
         UltraHud.key(g, UltraClient.KEY, x, y);
         x += c + apart;
         UltraHud.say(g, back, x, y, small, CREAM, true);
-        UltraHud.disc(g, x + b + gap + d / 2f, y, 14.3f * k, CREAM);
-        UltraHud.mouse(g, x + b + gap + d / 2f, y, Math.max(1, Math.round(2f * k)), true, 0xFF000000);
+        UltraHud.button(g, x + b + gap + d / 2f, y, 14.3f * k, Math.max(1, Math.round(2f * k)), true, 0xFF000000);
     }
 
     private static final java.util.List<float[]> QUADS = new java.util.ArrayList<>();
@@ -417,6 +431,11 @@ public final class AbilityWheel extends Screen {
         return p;
     }
 
+    /** For the test client: where the pointer is. */
+    String where() {
+        return px + " " + py + " " + picked;
+    }
+
     /** The test client's scene: another number of sides (the abilities there are, repeated). */
     static void show(int sides, int point) {
         Minecraft mc = Minecraft.getInstance();
@@ -424,6 +443,6 @@ public final class AbilityWheel extends Screen {
         for (int i = 0; i < sides; i++) all[i] = Ability.values()[i % Ability.values().length];
         var s = new AbilityWheel(all);
         mc.setScreen(s);
-        if (point >= 0) s.mouseMoved(s.width / 2f + s.width * Mth.cos(s.angle(point)), s.middleY() + s.width * Mth.sin(s.angle(point)));
+        if (point >= 0) s.point(999f * Mth.cos(s.angle(point)), 999f * Mth.sin(s.angle(point)));
     }
 }

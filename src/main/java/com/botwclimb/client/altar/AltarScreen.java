@@ -1,6 +1,7 @@
 package com.botwclimb.client.altar;
 
 import com.botwclimb.BotwClimb;
+import com.botwclimb.client.GlassUi;
 import com.botwclimb.client.StaminaHud;
 import com.botwclimb.common.altar.AltarRules;
 import com.botwclimb.common.altar.AltarValues;
@@ -44,8 +45,8 @@ public class AltarScreen extends Screen {
     private static final int RING_R = 28, RING_Y = TABS_END + PAD + RING_R, NAME_Y = RING_Y + RING_R + PAD;
     private static final ResourceLocation ICON = ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "textures/gui/ascend_icon.png"),
             ICON_DIM = ResourceLocation.fromNamespaceAndPath(BotwClimb.MOD_ID, "textures/gui/ascend_icon_dim.png");
-    // a darker tone than before; the vignette at the panel's edges is drawn in vignette()
-    private static final int TEXT = 0xFFD2D8E0, MUTED = 0xFF7D8694, BRIGHT = 0xFFEDF1F6, GREEN = 0xFF00F25A, GREY = com.botwclimb.client.GlassUi.QUIET, AMBER = 0xFFFFD34D, DANGER = 0xFFFF6B5B;
+    private static final int TEXT = GlassUi.TEXT, MUTED = GlassUi.MUTED, BRIGHT = GlassUi.BRIGHT, GREEN = GlassUi.GREEN, GREY = GlassUi.QUIET, AMBER = GlassUi.AMBER, DANGER = GlassUi.DANGER;
+    private static final int HELP = 15; // the "?" box: odd both ways, as the sign is, so it has a true middle
     private static final int ROW_H = 16, ROWS = 5, PW = 170, PH = 16 + ROWS * ROW_H + 4;
 
     private final BlockPos pos;
@@ -223,7 +224,7 @@ public class AltarScreen extends Screen {
         int x = left(), y = top();
         float p = switchProgress();
         int ph = Math.round(shownHeight());
-        com.botwclimb.client.GlassUi.panel(g, x, y, W, ph);
+        GlassUi.panel(g, x, y, W, ph);
         int u = upgrades();
         drawTabs(g, mx, my, p);
         boolean sliding = p < 1f; // the new page slides in from the side of its tab, clipped to the panel
@@ -243,8 +244,8 @@ public class AltarScreen extends Screen {
     private void drawStamina(GuiGraphics g, int mx, int my, int u) {
         int x = left(), y = top();
         if (!maxed()) {
-            String right = Component.translatable("gui.botwclimb.altar.upgrade", u + 1, ClimbConstants.STAMINA_MAX_UPGRADES).getString();
-            g.drawString(font, right, x + W - 32 - font.width(right), y + 10, MUTED, false);
+            Component right = Component.translatable("gui.botwclimb.altar.upgrade", u + 1, ClimbConstants.STAMINA_MAX_UPGRADES);
+            GlassUi.text(g, font, right, helpX() - 6 - GlassUi.ink(font, right), y + 10, MUTED);
         }
 
         drawSlots(g, mx, my);
@@ -278,15 +279,19 @@ public class AltarScreen extends Screen {
     private void drawTabs(GuiGraphics g, int mx, int my, float p) {
         for (int i = 0; i < 2; i++) {
             boolean on = (i == 1) == ascendPage;
-            g.drawString(font, tab(i), tabX(i), top() + 10, on ? BRIGHT : overTab(mx, my, i) ? TEXT : MUTED, false);
+            GlassUi.tab(g, font, tab(i), tabX(i), top() + 10, on ? BRIGHT : overTab(mx, my, i) ? TEXT : MUTED, false);
         }
         int to = ascendPage ? 1 : 0, from = 1 - to; // the underline glides to the page picked
-        float ux = tabX(from) + (tabX(to) - tabX(from)) * p, uw = font.width(tab(from)) + (font.width(tab(to)) - font.width(tab(from))) * p;
-        if (switchedAt < 0) { ux = tabX(to); uw = font.width(tab(to)); }
+        float ux = tabX(from) + (tabX(to) - tabX(from)) * p, uw = GlassUi.ink(font, tab(from)) + (GlassUi.ink(font, tab(to)) - GlassUi.ink(font, tab(from))) * p;
+        if (switchedAt < 0) { ux = tabX(to); uw = GlassUi.ink(font, tab(to)); }
         g.fill(Math.round(ux), top() + 20, Math.round(ux + uw), top() + 21, GREEN);
         boolean help = overHelp(mx, my); // on both pages: the page's own lesson in the guide
-        com.botwclimb.client.GlassUi.well(g, left() + W - 26, top() + 7, 14, 14, help, false);
-        g.drawString(font, "?", left() + W - 21, top() + 10, help ? BRIGHT : MUTED, false);
+        GlassUi.well(g, helpX(), top() + 6, HELP, HELP, help, false);
+        GlassUi.centred(g, font, Component.literal("?"), helpX(), top() + 6, HELP, HELP, help ? BRIGHT : MUTED);
+    }
+
+    private int helpX() {
+        return left() + W - PAD - HELP;
     }
 
     private int textY() {
@@ -304,7 +309,7 @@ public class AltarScreen extends Screen {
     }
 
     private boolean overHelp(double mx, double my) {
-        return over(mx, my, left() + W - 26, top() + 7, 14, 14);
+        return over(mx, my, helpX(), top() + 6, HELP, HELP);
     }
 
     private boolean hasShard() {
@@ -330,16 +335,16 @@ public class AltarScreen extends Screen {
         words(g, cx, known, known ? in : 1f, known ? 6f * (1f - in) : 0f); // then the new ones come
         if (!known) {
             boolean hover = over(mx, my, buttonX(), buttonY(), buttonW(), BUTTON_H);
-            com.botwclimb.client.GlassUi.button(g, buttonX(), buttonY(), buttonW(), BUTTON_H, hover, can);
+            GlassUi.button(g, buttonX(), buttonY(), buttonW(), BUTTON_H, hover, can);
             Component label = Component.translatable("gui.botwclimb.altar.ascend.button");
-            int lw = font.width(label) + 14, lx = cx - lw / 2; // the words, then the shard it costs
+            int lw = GlassUi.ink(font, label) + 4 + 10, lx = cx - lw / 2; // the words, then the shard it costs
             ItemStack shard = new ItemStack(com.botwclimb.common.altar.AltarServer.ASCEND_OFFERING);
             com.botwclimb.client.ClientCompat.pushPose(g);
             com.botwclimb.client.ClientCompat.translate(g, lx + lw - 10, buttonY() + 4, 0);
             com.botwclimb.client.ClientCompat.scale(g, 0.625f, 0.625f);
             g.renderItem(shard, 0, 0);
             com.botwclimb.client.ClientCompat.popPose(g);
-            g.drawString(font, label, lx, buttonY() + 5, can ? 0xFFFFFFFF : 0xFF7F8998, false);
+            GlassUi.text(g, font, label, lx, buttonY() + (BUTTON_H - GlassUi.INK) / 2f, can ? 0xFFFFFFFF : GlassUi.DISABLED);
             if (hover && !can) g.renderTooltip(font, List.of(Component.translatable("gui.botwclimb.altar.ascend.none"),
                     Component.translatable("gui.botwclimb.altar.ascend.where").withStyle(net.minecraft.ChatFormatting.GRAY)), java.util.Optional.empty(), mx, my);
         }
@@ -354,10 +359,10 @@ public class AltarScreen extends Screen {
         if (a < 0.03f) return; // the font draws a colour this see-through as solid
         com.botwclimb.client.ClientCompat.pushPose(g);
         com.botwclimb.client.ClientCompat.translate(g, 0, dy, 0);
-        g.drawCenteredString(font, Component.translatable(known ? "gui.botwclimb.altar.ascend.learned" : "gui.botwclimb.altar.tab.ascend"), cx, top() + NAME_Y, fade(known ? GREEN : BRIGHT, a));
+        GlassUi.centredAt(g, font, Component.translatable(known ? "gui.botwclimb.altar.ascend.learned" : "gui.botwclimb.altar.tab.ascend"), cx, top() + NAME_Y, fade(known ? GREEN : BRIGHT, a));
         int ly = top() + textY();
         for (var line : ascendText(known)) {
-            g.drawString(font, line, cx - font.width(line) / 2, ly, fade(MUTED, a), false);
+            GlassUi.centredAt(g, font, line, cx, ly, fade(MUTED, a));
             ly += 10;
         }
         com.botwclimb.client.ClientCompat.popPose(g);
@@ -396,7 +401,7 @@ public class AltarScreen extends Screen {
 
     /** Where the "?" is (dev tooling). */
     public double[] helpCentre() {
-        return new double[] {left() + W - 19, top() + 14};
+        return new double[] {helpX() + HELP / 2.0, top() + 6 + HELP / 2.0};
     }
 
     /** Opens on the Ascend page (dev tooling). */
@@ -405,34 +410,21 @@ public class AltarScreen extends Screen {
         return this;
     }
 
-    /** Darkens the panel towards its edges and corners, drawn into the panel itself (no screen effect). */
-    public static void vignette(GuiGraphics g, int x, int y, int w, int h) {
-        int layers = 14;
-        for (int i = 0; i < layers; i++) {
-            float t = 1f - (float) i / layers;
-            int a = (int) (0xB0 * t * t * t);
-            if (a < 2) continue;
-            int c = a << 24;
-            g.fill(x + i, y + i, x + w - i, y + i + 1, c);
-            g.fill(x + i, y + h - i - 1, x + w - i, y + h - i, c);
-            g.fill(x + i, y + i + 1, x + i + 1, y + h - i - 1, c);
-            g.fill(x + w - i - 1, y + i + 1, x + w - i, y + h - i - 1, c);
-        }
-    }
-
     private void drawSlots(GuiGraphics g, int mx, int my) {
         boolean locked = maxed();
         if (locked) return; // the refund list takes this place
         for (int i = 0; i < 9; i++) {
             int sx = slotX(i), sy = slotY(i);
             AltarOffer o = offer[i];
-            com.botwclimb.client.GlassUi.well(g, sx, sy, SLOT, SLOT, o != null, i == pickerFor);
+            GlassUi.well(g, sx, sy, SLOT, SLOT, o != null, i == pickerFor);
             if (o != null) {
                 g.renderItem(o.icon(), sx + 3, sy + 3);
                 g.renderItemDecorations(font, new ItemStack(o.icon().getItem(), o.count()), sx + 3, sy + 3);
             } else if (!locked) {
-                g.fill(sx + SLOT / 2 - 4, sy + SLOT / 2 - 1, sx + SLOT / 2 + 4, sy + SLOT / 2 + 1, i == pickerFor ? GREEN : GREY);
-                g.fill(sx + SLOT / 2 - 1, sy + SLOT / 2 - 4, sx + SLOT / 2 + 1, sy + SLOT / 2 + 4, i == pickerFor ? GREEN : GREY);
+                int mid = SLOT / 2, plus = i == pickerFor ? GREEN : GREY; // in three pieces: the see-through colour must not lie on itself in the middle
+                g.fill(sx + mid - 4, sy + mid - 1, sx + mid + 4, sy + mid + 1, plus);
+                g.fill(sx + mid - 1, sy + mid - 4, sx + mid + 1, sy + mid - 1, plus);
+                g.fill(sx + mid - 1, sy + mid + 1, sx + mid + 1, sy + mid + 4, plus);
             }
             if (locked) g.fill(sx, sy, sx + SLOT, sy + SLOT, 0x88000000);
         }
@@ -445,21 +437,21 @@ public class AltarScreen extends Screen {
             // "2,250 Stamina capacity" on one line, both the same size and on the same baseline, the pair centred as one
             Component label = Component.translatable("gui.botwclimb.altar.capacity");
             float k = 1.25f, gap = 5f;
-            float total = (font.width("2,250") + gap + font.width(label)) * k;
+            float total = (font.width("2,250") + gap + GlassUi.ink(font, label)) * k;
             com.botwclimb.client.ClientCompat.pushPose(g);
             com.botwclimb.client.ClientCompat.translate(g, cx - total / 2f, top + MAXED_TEXT_Y, 0);
             com.botwclimb.client.ClientCompat.scale(g, k, k);
             g.drawString(font, "2,250", 0, 0, BRIGHT, false);
             g.drawString(font, label, (int) (font.width("2,250") + gap), 0, MUTED, false);
             com.botwclimb.client.ClientCompat.popPose(g);
-            g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.maxed"), cx, top + MAXED_LINE2, GREEN);
-            if (credit() > 0.01f) g.drawCenteredString(font, Component.translatable("gui.botwclimb.altar.credit", fmt(credit())), cx, top + CREDIT_Y, MUTED);
+            GlassUi.centredAt(g, font, Component.translatable("gui.botwclimb.altar.maxed"), cx, top + MAXED_LINE2, GREEN);
+            if (credit() > 0.01f) GlassUi.centredAt(g, font, Component.translatable("gui.botwclimb.altar.credit", fmt(credit())), cx, top + CREDIT_Y, MUTED);
             return;
         }
         double price = AltarRules.price(upgrades()), offered = offeredTotal(), cr = credit();
         g.drawString(font, Component.translatable("gui.botwclimb.altar.offered", fmt(offered)), x, y, BRIGHT, false);
         String pr = Component.translatable("gui.botwclimb.altar.price", fmt(price)).getString();
-        g.drawString(font, pr, x + w - font.width(pr), y, MUTED, false);
+        g.drawString(font, pr, x + w - font.width(pr) + 1, y, MUTED, false);
         g.fill(x, y + 11, x + w, y + 15, GREY);
         float frac = (float) Mth.clamp((offered + cr) / price, 0, 1);
         g.fill(x, y + 11, x + (int) (w * frac), y + 15, GREEN);
@@ -467,7 +459,7 @@ public class AltarScreen extends Screen {
         if (need > 0.0001 && message.isEmpty()) g.drawString(font, Component.translatable("gui.botwclimb.altar.needed", fmt(need)), x, y + 19, MUTED, false);
         if (cr > 0.001) { // on the same line, at the right, so the slots keep their place
             String c = Component.translatable("gui.botwclimb.altar.credit_short", fmt(cr)).getString();
-            g.drawString(font, c, x + w - font.width(c), y + 19, MUTED, false);
+            g.drawString(font, c, x + w - font.width(c) + 1, y + 19, MUTED, false);
         }
     }
 
@@ -490,19 +482,18 @@ public class AltarScreen extends Screen {
         }
         StaminaHud.endDraw();
         if (maxed()) return; // the wheel stands alone: the capacity is written under it
-        String cap = String.valueOf((int) (ClimbConstants.STAMINA_WHEEL + ClimbConstants.STAMINA_PER_UPGRADE * u));
-        g.drawString(font, cap, (int) cx - 32 - font.width(cap), (int) cy - 4, MUTED, false);
-        if (!maxed()) g.drawString(font, "+" + (int) ClimbConstants.STAMINA_PER_UPGRADE, (int) cx + 32, (int) cy - 4, AMBER, false);
+        Component cap = Component.literal(String.valueOf((int) (ClimbConstants.STAMINA_WHEEL + ClimbConstants.STAMINA_PER_UPGRADE * u)));
+        float ty = cy - GlassUi.INK / 2f; // both as far from the wheel, level with its middle
+        GlassUi.text(g, font, cap, cx - 32 - GlassUi.ink(font, cap), ty, MUTED);
+        if (!maxed()) GlassUi.text(g, font, Component.literal("+" + (int) ClimbConstants.STAMINA_PER_UPGRADE), cx + 32, ty, AMBER);
     }
 
     private void drawButton(GuiGraphics g, int mx, int my) {
         int bx = buttonX(), by = buttonY(), bw = buttonW();
         boolean can = canOffer();
         boolean hover = over(mx, my, bx, by, bw, 18);
-        // a deep green with white text (about 5:1), brighter on hover, instead of dark text on the bright green
-        com.botwclimb.client.GlassUi.button(g, bx, by, bw, 18, hover, can);
         Component label = maxed() ? Component.translatable("gui.botwclimb.altar.maxed") : Component.translatable("gui.botwclimb.altar.button");
-        g.drawCenteredString(font, label, bx + bw / 2, by + 5, can ? 0xFFFFFFFF : 0xFF7F8998);
+        GlassUi.button(g, font, label, bx, by, bw, BUTTON_H, hover, can, true); // a deep green with white text (about 5:1), brighter on hover
     }
 
     private boolean canOffer() {
@@ -534,13 +525,12 @@ public class AltarScreen extends Screen {
         com.botwclimb.client.ClientCompat.translate(g, pickerPivotX, pickerPivotY, 0); // grows out of the slot that was clicked
         com.botwclimb.client.ClientCompat.scale(g, scale, scale);
         com.botwclimb.client.ClientCompat.translate(g, -pickerPivotX, -pickerPivotY, 0);
-        g.fill(x, y, x + w, y + h, fade(0xB0000000, p)); // darker under the glass: it lies over the slots
-        com.botwclimb.client.GlassUi.panel(g, x, y, w, h, p);
+        GlassUi.panelOver(g, x, y, w, h, p); // it lies over the slots
         boolean text = p > 0.5f;
         if (text) {
-            g.drawString(font, Component.translatable("gui.botwclimb.altar.pick"), x + 8, y + 4, fade(MUTED, p), true);
+            GlassUi.text(g, font, Component.translatable("gui.botwclimb.altar.pick"), x + 8, y + (16 - GlassUi.INK) / 2f, fade(MUTED, p));
         }
-        if (rows.isEmpty() && text) g.drawString(font, "-", x + 8, ly + 4, MUTED, true);
+        if (rows.isEmpty() && text) g.drawString(font, "-", x + 8, ly + 5, MUTED, false);
         boolean clip = p >= 1f;
         if (clip) g.enableScissor(x, ly, x + w, ly + ROWS * ROW_H);
         int first = (int) Math.floor(pickerPos);
@@ -553,16 +543,11 @@ public class AltarScreen extends Screen {
             g.renderItem(r.stack(), x + 5, ry);
             if (!text) continue;
             String val = AltarValues.isGear(r.stack()) || r.available() == 1 ? fmt(r.unit()) : Component.translatable("gui.botwclimb.altar.each", fmt(r.unit())).getString();
-            g.drawString(font, trim(r.stack().getHoverName().getString() + " x" + r.available(), w - 40 - font.width(val)), x + 25, ry + 4, fade(TEXT, p), true);
-            g.drawString(font, val, x + w - 8 - font.width(val), ry + 4, fade(MUTED, p), true);
+            g.drawString(font, trim(r.stack().getHoverName().getString() + " x" + r.available(), w - 40 - font.width(val)), x + 25, ry + 5, fade(TEXT, p), false);
+            g.drawString(font, val, x + w - 8 - font.width(val), ry + 5, fade(MUTED, p), false);
         }
         if (clip) g.disableScissor();
-        if (rows.size() > ROWS) { // scroll bar
-            int trackH = ROWS * ROW_H, barH = Math.max(10, trackH * ROWS / rows.size());
-            int barY = ly + Math.round((trackH - barH) * pickerPos / (rows.size() - ROWS));
-            g.fill(x + w - 3, ly, x + w - 1, ly + trackH, GREY);
-            g.fill(x + w - 3, barY, x + w - 1, barY + barH, MUTED);
-        }
+        GlassUi.scrollBar(g, x + w - 3, ly, ROWS * ROW_H, pickerPos, ROWS, rows.size());
         com.botwclimb.client.ClientCompat.popPose(g);
     }
 
@@ -594,7 +579,7 @@ public class AltarScreen extends Screen {
             int count = AltarRules.refundCount(credit(), AltarValues.looseValue(item));
             int ry = y + i * ROW_H;
             if (over(mx, my, x, ry, w, ROW_H)) g.fill(x, ry, x + w, ry + ROW_H, 0x22FFFFFF);
-            g.renderItem(new ItemStack(item), x + 2, ry + 1);
+            g.renderItem(new ItemStack(item), x + 2, ry);
             g.drawString(font, trim(new ItemStack(item).getHoverName().getString() + " x" + count, w - 28), x + 24, ry + 5, TEXT, false);
         }
     }

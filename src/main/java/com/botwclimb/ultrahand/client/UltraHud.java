@@ -35,8 +35,9 @@ public final class UltraHud {
     /** The hands are busy: no hotbar (nor vanilla's crosshair). */
     @SubscribeEvent
     public static void onLayer(RenderGuiLayerEvent.Pre event) {
-        if (UltraClient.mine() == null) return;
         ResourceLocation n = event.getName();
+        if (n.equals(VanillaGuiLayers.CROSSHAIR) && Minecraft.getInstance().screen instanceof AbilityWheel) event.setCanceled(true); // the pointer is on that very place
+        if (UltraClient.mine() == null) return;
         if (n.equals(VanillaGuiLayers.HOTBAR) || n.equals(VanillaGuiLayers.CROSSHAIR) || n.equals(VanillaGuiLayers.EXPERIENCE_BAR) || n.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
                 || n.equals(VanillaGuiLayers.SELECTED_ITEM_NAME)) event.setCanceled(true);
     }
@@ -60,8 +61,8 @@ public final class UltraHud {
         ClientCompat.pushPose(g);
         ClientCompat.scale(g, 1f / gui, 1f / gui);
         float y = Math.min(h / 2f + 329.5f * k, h - 39f * gui - 36f * k); // never over the hearts
-        if (flashing != null) prompt(g, w / 2f + 117.5f * k, y, k, flashing, 1f, now - flash, 1f);
-        else if (shown != null && a != null) prompt(g, w / 2f + 117.5f * k, y, k, shown, pop(now - shownAt), 0f, 1f - Mth.clamp((now - goneAt) / 2f, 0f, 1f));
+        if (flashing != null) prompt(g, w / 2f + 155.5f * k, y, k, flashing, 1f, now - flash, 1f);
+        else if (shown != null && a != null) prompt(g, w / 2f + 155.5f * k, y, k, shown, pop(now - shownAt), 0f, 1f - Mth.clamp((now - goneAt) / 2f, 0f, 1f));
         if (a != null && a.phase == Ultrahand.AIM) {
             crosshair(g, w / 2f, h / 2f, k, a.target != null || a.prey != null, now - a.started);
             hints(g, w, h, gui, k, "cancel");
@@ -107,39 +108,19 @@ public final class UltraHud {
         else g.fill(cx + lo, cy + (dy > 0 ? from : -to), cx + hi, cy + (dy > 0 ? to : -from), rgb);
     }
 
-    /**
-     * What the button does: the mouse in a dark ring on a strip that runs out to the right, on its place in a faint cross of four.
-     * {@code x, y}: the middle of the cross. {@code gone}: ticks since it was pressed (0: it was not): it turns white, comes through again and is gone.
-     */
+    /** What the button does: the mouse, and the word beside it. {@code gone}: ticks since it was pressed (0: it was not): it lights up and is gone. */
     private static void prompt(GuiGraphics g, float x, float y, float k, String what, float size, float gone, float a) {
-        float white = gone <= 0f ? 0f : 1f - 0.3f * Mth.clamp((gone - 1f) / 0.5f, 0f, 1f);
         if (gone > 1f) a *= 1f - Mth.clamp((gone - 1f) / 2.5f, 0f, 1f);
         if (a <= 0.03f) return;
-        float s = k * size, ax = x + 38f * s, ring = 35.5f * s, r = 29f * s, off = 38f * s;
-        rows(g, y - off - r, y + off + r, (row, spans) -> { // the other three, as one shape, with a gap round the ring
-            circle(spans, x, y - off, r, row);
-            circle(spans, x, y + off, r, row);
-            circle(spans, x - off, y, r, row);
-            if (Math.abs(row - y) < 20f * s) spans.add(new float[] {x - 20f * s, x + 10f * s});
-            cut(spans, ax, y, ring + 2.2f * s, row);
-        }, (int) (0x57 * a) << 24);
         Component label = Component.translatable("gui.botwclimb.ultrahand." + what);
-        int n = text(18.5f), back = gone > 0f ? lerp(white, INK, 0xFFFDE8) : 0, from = Math.round(ax), words = wide(label, n);
-        float top = 21f * s, solid = Math.max(100f * s, 35f * s + words * size - 10f * k), end = solid + 95f * s, dark = gone > 0f ? 1f : 0.58f;
-        int step = Math.max(1, Math.round(3f * k)), y0 = Math.round(y - top), y1 = Math.round(y + top);
-        for (int i = Math.round(Mth.sqrt(ring * ring - top * top)); i < end; i += step) {
-            float f = i < solid ? 1f : 1f - (i - solid) / (end - solid);
-            g.fill(from + i, y0, from + i + step, y1, (int) (255 * dark * a * f) << 24 | back);
-        }
-        disc(g, ax, y, ring, (int) (255 * a * (gone > 0f ? 1f : 0.62f)) << 24 | back);
-        if (gone > 0f && gone < 1f) return;
-        int alpha = (int) (255 * a) << 24;
-        disc(g, ax, y, 20.7f * s, alpha | CREAM);
+        int n = text(18.5f), alpha = (int) (255 * a) << 24;
+        float r = 20.7f * k;
         ClientCompat.pushPose(g);
-        ClientCompat.translate(g, ax, y, 0f);
+        ClientCompat.translate(g, Math.round(x), Math.round(y), 0f);
         ClientCompat.scale(g, size, size);
-        mouse(g, 0f, 0f, Math.max(1, Math.round(3f * k)), true, alpha);
-        if ((int) (255 * a) > 8) say(g, label, Math.round(35.5f * k), 0, n, alpha | CREAM, false);
+        if (gone > 0f) for (int i = 1; i <= 4; i++) disc(g, 0f, 0f, r + 2.5f * i * k, (int) (60 * a) << 24 | 0xFFFFFF);
+        button(g, 0f, 0f, r, Math.max(1, Math.round(3f * k)), true, alpha);
+        if ((int) (255 * a) > 8) say(g, label, Math.round(r + 14f * k), 0, n, alpha | (gone > 0f ? 0xFFFFFF : CREAM), true);
         ClientCompat.popPose(g);
     }
 
@@ -157,9 +138,9 @@ public final class UltraHud {
             else {
                 float r = 14f * k;
                 int p = Math.max(1, Math.round(2f * k)), cx = Math.round(x + r);
-                disc(g, x + r, y, r, 0xFF000000 | CREAM);
-                if (each.equals("cancel")) mouse(g, x + r, y, p, false, 0xFF000000);
-                else for (int i = 0; i < 3; i++) { // the wheel: an arrow up and one down
+                if (each.equals("cancel")) button(g, x + r, y, r, p, false, 0xFF000000);
+                else disc(g, cx, y, r, 0xFF000000 | CREAM);
+                if (!each.equals("cancel")) for (int i = 0; i < 3; i++) { // the wheel: an arrow up and one down
                     g.fill(cx - (i + 1) * p, y - (4 - i) * p, cx + (i + 1) * p, y - (3 - i) * p, 0xFF000000 | INK);
                     g.fill(cx - (i + 1) * p, y + (3 - i) * p, cx + (i + 1) * p, y + (4 - i) * p, 0xFF000000 | INK);
                 }
@@ -218,8 +199,7 @@ public final class UltraHud {
         int w = keyWide(key), p = Math.max(1, Math.round(2f * k())), half = Math.round(13f * k());
         var mc = Minecraft.getInstance();
         if (key.getKey().getType() == com.mojang.blaze3d.platform.InputConstants.Type.MOUSE && key.getKey().getValue() < 3) {
-            disc(g, x + w / 2f, y, 14.3f * k(), 0xFF000000 | CREAM);
-            mouse(g, x + w / 2f, y, p, key.getKey().getValue() == 2 ? null : (Boolean) (key.getKey().getValue() == 1), 0xFF000000);
+            button(g, x + w / 2f, y, 14.3f * k(), p, key.getKey().getValue() == 2 ? null : (Boolean) (key.getKey().getValue() == 1), 0xFF000000);
             return;
         }
         g.fill(x + p, y - half, x + w - p, y + half, 0xFF000000 | CREAM);
@@ -231,6 +211,12 @@ public final class UltraHud {
         ClientCompat.scale(g, p, p);
         g.drawString(mc.font, c, 0, 0, 0xFF000000 | INK, false);
         ClientCompat.popPose(g);
+    }
+
+    /** A light disc with the mouse in the middle of it, to the pixel. */
+    static void button(GuiGraphics g, float x, float y, float r, int p, Boolean right, int alpha) {
+        disc(g, Math.round(x - 3.5f * p) + 3.5f * p, Math.round(y - 5f * p) + 5f * p, r, alpha | CREAM);
+        mouse(g, x, y, p, right, alpha);
     }
 
     /** A little mouse, 7 x 10, round x, y, with the right or the left button down, or (null) the wheel. */
@@ -256,14 +242,6 @@ public final class UltraHud {
     private static void circle(java.util.List<float[]> spans, float x, float y, float r, float row) {
         float d = r * r - (row - y) * (row - y);
         if (d > 0f) spans.add(new float[] {x - Mth.sqrt(d), x + Mth.sqrt(d)});
-    }
-
-    private static void cut(java.util.List<float[]> spans, float x, float y, float r, float row) {
-        float d = r * r - (row - y) * (row - y);
-        if (d <= 0f) return;
-        float a = x - Mth.sqrt(d);
-        for (float[] s : spans) if (s[1] > a && s[0] < x) s[1] = a; // what lies behind it on the right is taken away too
-        for (float[] s : spans) if (s[0] >= x) s[0] = Math.max(s[0], x + Mth.sqrt(d));
     }
 
     static void disc(GuiGraphics g, float x, float y, float r, int rgb) {

@@ -1,6 +1,7 @@
 package com.botwclimb.client.paraglider;
 
 import com.botwclimb.BotwClimb;
+import com.botwclimb.client.GlassUi;
 import com.botwclimb.common.paraglider.ClothCrafting;
 import com.botwclimb.common.paraglider.FabricDefinition;
 import com.botwclimb.common.paraglider.FabricRegistry;
@@ -14,7 +15,6 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.util.FormattedCharSequence;
@@ -37,18 +37,13 @@ import java.util.Optional;
  * off-hand slot on the other side of the player in creative. It opens a side menu of fabric swatches beside the inventory (on
  * the right while the recipe book is open, so it never covers it). Left-click a fabric to wear it, if it has been learned;
  * clicking any fabric (or right-clicking) shows its recipe in a card next to the menu. Fabrics that have not been learned are
- * dimmed. The menu closes with the inventory.
+ * dimmed. The menu closes with the inventory. Its look is the altar screen's ({@link GlassUi}).
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class FabricPicker {
     private static final int BUTTON_W = 18, BUTTON_H = 18; // exactly one slot frame, so it lines up with the off-hand slot
-    private static final int PANEL_W = 50, ROW_H = 20, PAD = 4, CARD_HEAD = 12;
-    private static final int CARD_W = 116, SLOT = 18, BTN_H = 16, PER_ROW = 4;
-    private static final ResourceLocation BUTTON = ResourceLocation.withDefaultNamespace("widget/button"),
-            BUTTON_ON = ResourceLocation.withDefaultNamespace("widget/button_highlighted");
-    // a dark modern look, the same family as the stamina altar screen
-    private static final int PANEL = 0xFF0C0F13, BORDER = 0xFF272E38, FRAME = 0xFF2C343F, SLOT_BG = 0xFF12161C,
-            TEXT = 0xFFD2D8E0, MUTED = 0xFF7D8694, WORN = 0xFF00F25A, PICKED = 0xFFFFD34D;
+    private static final int PANEL_W = 50, ROW_H = 20, PAD = 4;
+    private static final int CARD_W = 128, CARD_PAD = 10, SLOT = 18, BTN_H = 18, PER_ROW = 4; // four slots, the arrow and what comes of it fill the card between its pads
     private static int scroll;       // the row the list is heading for
     private static float scrollPos;  // where it is now, so scrolling glides
     private static long scrollAt;
@@ -144,10 +139,11 @@ public final class FabricPicker {
         return row >= 0 && row < FabricRegistry.all().size() ? row : -1;
     }
 
-    /** A flat dark panel with a thin border. */
-    private static void panel(GuiGraphics g, int x, int y, int w, int h, int fill) {
-        g.fill(x, y, x + w, y + h, BORDER);
-        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
+    /** An arrow in the middle between two slots, {@code cy} their middle. */
+    private static void arrow(GuiGraphics g, int x0, int x1, int cy) {
+        int x = (x0 + x1) / 2 - 4;
+        g.fill(x, cy - 1, x + 5, cy + 1, GlassUi.MUTED);
+        for (int i = 0; i < 3; i++) g.fill(x + 5 + i, cy - 3 + i, x + 6 + i, cy + 3 - i, GlassUi.MUTED);
     }
 
     private record Recipe(List<ItemStack> grouped, List<Item> raw) {}
@@ -167,10 +163,12 @@ public final class FabricPicker {
         return n;
     }
 
+    private static final int SUB_Y = CARD_PAD - 2 + 11 + 7; // under the name and its line
+
     /** Where everything in the recipe card is, worked out once for drawing and clicking. */
     private record Card(int x, int y, int w, int h, Recipe recipe, List<FormattedCharSequence> sub, int slotsY, int btnY, boolean learned, boolean craftable) {
         boolean overButton(double mx, double my) {
-            return recipe != null && mx >= x + PAD && mx < x + w - PAD && my >= btnY && my < btnY + BTN_H;
+            return recipe != null && mx >= x + CARD_PAD && mx < x + w - CARD_PAD && my >= btnY && my < btnY + BTN_H;
         }
     }
 
@@ -180,15 +178,15 @@ public final class FabricPicker {
         boolean learned = FabricUnlocks.has(mc.player, info);
         Component subtitle = Component.translatable(info == 0 ? "gui.botwclimb.recipe_start" : recipe == null ? "gui.botwclimb.recipe_none"
                 : learned ? "gui.botwclimb.recipe_known" : "gui.botwclimb.recipe_title");
-        List<FormattedCharSequence> sub = mc.font.split(subtitle, CARD_W - PAD * 2);
-        int y = panelY(screen), slotsY = y + PAD + 11 + sub.size() * 10 + 3;
-        int h = slotsY - y + PAD;
+        List<FormattedCharSequence> sub = mc.font.split(subtitle, CARD_W - CARD_PAD * 2);
+        int y = panelY(screen), slotsY = y + SUB_Y + sub.size() * 10 - 3 + 8;
+        int h = slotsY - y - 8 + CARD_PAD;
         int btnY = 0;
         boolean craftable = false;
         if (recipe != null) {
             int rows = Math.max(1, (recipe.grouped().size() + PER_ROW - 1) / PER_ROW);
-            btnY = slotsY + rows * SLOT + 5;
-            h = btnY - y + BTN_H + PAD;
+            btnY = slotsY + rows * SLOT + 8;
+            h = btnY - y + BTN_H + CARD_PAD;
             craftable = !learned && ClothCrafting.plan(mc.player.getInventory(), recipe.raw()) != null;
         }
         return new Card(cardX(screen), y, CARD_W, h, recipe, sub, slotsY, btnY, learned, craftable);
@@ -208,13 +206,19 @@ public final class FabricPicker {
 
         com.botwclimb.client.ClientCompat.pushPose(g);
         com.botwclimb.client.ClientCompat.translate(g, 0, 0, 400);
+        // the button, before the menu, whose card may lie over it: a slot of dark glass with the worn fabric's pattern on it, green round the edge while the menu is open
+        int[] bp = buttonPos(screen);
+        boolean overButton = overButton(screen, mx, my);
+        g.fill(bp[0], bp[1], bp[0] + BUTTON_W, bp[1] + BUTTON_H, 0xE0151D25);
+        GlassUi.well(g, bp[0], bp[1], BUTTON_W, BUTTON_H, overButton, open);
+        com.botwclimb.client.ClientCompat.blit(g, FabricRegistry.byIndex(selected).texture(), bp[0] + 3, bp[1] + 3, 12, 12, 10f, 48f, 20, 14, 128, 64);
         Component tooltipTitle = null;
         List<Component> tooltip = null;
         ItemStack itemTip = null;
         if (open) {
             int x = panelX(screen), y = panelY(screen), h = panelH(screen);
             List<FabricDefinition> all = FabricRegistry.all();
-            panel(g, x, y, PANEL_W, h, PANEL);
+            GlassUi.panelOver(g, x, y, PANEL_W, h, 1f);
             int hover = insidePanel(screen, mx, my) ? rowAt(screen, my) : -1;
             long now = net.minecraft.Util.getMillis();
             float diff = scroll - scrollPos;
@@ -226,17 +230,17 @@ public final class FabricPicker {
             for (int i = first; i <= first + visibleRows(screen) && i < all.size(); i++) {
                 if (i < 0) continue;
                 int ry = listTop + Math.round((i - scrollPos) * ROW_H), rx = x + (PANEL_W - 40) / 2; // the swatch is centred in the panel
-                g.fill(rx - 1, ry - 1, rx + 41, ry + 17, FRAME);
                 com.botwclimb.client.ClientCompat.blit(g, all.get(i).texture(), rx, ry, 40, 16, 0f, 46f, 40, 16, 128, 64);
                 if (!FabricUnlocks.has(unlocked, i)) { // not learned yet: dimmed, with a question mark
                     g.fill(rx, ry, rx + 40, ry + 16, 0xC00C0F13);
-                    g.drawCenteredString(mc.font, "?", rx + 20, ry + 4, MUTED);
+                    GlassUi.centred(g, mc.font, Component.literal("?"), rx, ry, 40, 16, i == hover ? GlassUi.BRIGHT : GlassUi.MUTED);
                 }
-                if (i == selected) g.renderOutline(rx - 2, ry - 2, 44, 20, WORN);
-                if (i == info) g.renderOutline(rx - 1, ry - 1, 42, 18, PICKED);
-                if (i == hover) g.fill(rx, ry, rx + 40, ry + 16, 0x30FFFFFF);
+                g.renderOutline(rx - 1, ry - 1, 42, 18, i == info ? GlassUi.AMBER : i == hover ? GlassUi.WELL_HOVER : GlassUi.WELL_EDGE);
+                if (i == selected) g.renderOutline(rx - 2, ry - 2, 44, 20, GlassUi.GREEN);
+                if (i == hover) g.fill(rx, ry, rx + 40, ry + 16, 0x22FFFFFF);
             }
             g.disableScissor();
+            GlassUi.scrollBar(g, x + PANEL_W - 3, y + 6, h - 12, scrollPos, visibleRows(screen), all.size());
             if (hover >= 0) {
                 tooltipTitle = Component.translatable("fabric.botwclimb." + all.get(hover).id());
                 tooltip = List.of(tooltipTitle, Component.translatable(FabricUnlocks.has(unlocked, hover) ? "gui.botwclimb.fabric_wear" : "gui.botwclimb.fabric_locked").withStyle(ChatFormatting.GRAY));
@@ -251,44 +255,34 @@ public final class FabricPicker {
                 com.botwclimb.client.ClientCompat.translate(g, px, py, 0);
                 com.botwclimb.client.ClientCompat.scale(g, scale, scale);
                 com.botwclimb.client.ClientCompat.translate(g, -px, -py, 0);
-                panel(g, c.x(), c.y(), c.w(), c.h(), PANEL);
+                GlassUi.panelOver(g, c.x(), c.y(), c.w(), c.h(), p);
                 if (p > 0.5f) {
-                    g.drawString(mc.font, mc.font.plainSubstrByWidth(Component.translatable("fabric.botwclimb." + all.get(info).id()).getString(), c.w() - PAD * 2), c.x() + PAD, c.y() + PAD, TEXT, false);
-                    for (int n = 0; n < c.sub().size(); n++) g.drawString(mc.font, c.sub().get(n), c.x() + PAD, c.y() + PAD + 11 + n * 10, MUTED, false);
+                    GlassUi.tab(g, mc.font, Component.literal(mc.font.plainSubstrByWidth(Component.translatable("fabric.botwclimb." + all.get(info).id()).getString(), c.w() - CARD_PAD * 2)), c.x() + CARD_PAD, c.y() + CARD_PAD - 2, GlassUi.BRIGHT, true);
+                    for (int n = 0; n < c.sub().size(); n++) g.drawString(mc.font, c.sub().get(n), c.x() + CARD_PAD, c.y() + SUB_Y + n * 10, GlassUi.MUTED, false);
                     if (c.recipe() != null) {
                         List<ItemStack> ingredients = c.recipe().grouped();
                         for (int n = 0; n < ingredients.size(); n++) {
-                            int sx = c.x() + PAD + (n % PER_ROW) * SLOT, sy = c.slotsY() + (n / PER_ROW) * SLOT;
+                            int sx = c.x() + CARD_PAD + (n % PER_ROW) * SLOT, sy = c.slotsY() + (n / PER_ROW) * SLOT;
                             ItemStack need = ingredients.get(n);
                             boolean enough = have(need.getItem()) >= need.getCount();
-                            g.fill(sx, sy, sx + SLOT, sy + SLOT, enough || c.learned() ? FRAME : 0xFF7A2A2A); // a missing ingredient has a red frame
-                            g.fill(sx + 1, sy + 1, sx + SLOT - 1, sy + SLOT - 1, SLOT_BG);
+                            GlassUi.well(g, sx, sy, SLOT, SLOT, enough || c.learned() ? GlassUi.WELL_EDGE : GlassUi.DANGER & 0xFFFFFF | 0xB0000000); // a missing ingredient has a red frame
                             g.renderItem(need, sx + 1, sy + 1);
                             g.renderItemDecorations(mc.font, need, sx + 1, sy + 1);
                             if (mx >= sx && mx < sx + SLOT && my >= sy && my < sy + SLOT) itemTip = need;
                         }
-                        int ax = c.x() + PAD + PER_ROW * SLOT + 3, ay = c.slotsY() + (SLOT - 8) / 2;
-                        g.drawString(mc.font, "\u2192", ax, ay, MUTED, false);
-                        int rx = ax + 10, ry = c.slotsY();
-                        g.fill(rx, ry, rx + SLOT, ry + SLOT, FRAME);
-                        g.fill(rx + 1, ry + 1, rx + SLOT - 1, ry + SLOT - 1, SLOT_BG);
+                        int rx = c.x() + c.w() - CARD_PAD - SLOT, ry = c.slotsY();
+                        arrow(g, c.x() + CARD_PAD + PER_ROW * SLOT, rx, ry + SLOT / 2);
+                        GlassUi.well(g, rx, ry, SLOT, SLOT, GlassUi.WELL_HOVER);
                         com.botwclimb.client.ClientCompat.blit(g, all.get(info).texture(), rx + 1, ry + 3, 16, 12, 10f, 48f, 20, 14, 128, 64); // the fabric itself is what you get
                         // the Craft button: it only crafts when pressed, and only when everything is in the inventory
                         boolean hot = c.craftable() && c.overButton(mx, my);
-                        int bx = c.x() + PAD, bw = c.w() - PAD * 2;
-                        g.fill(bx, c.btnY(), bx + bw, c.btnY() + BTN_H, c.craftable() ? (hot ? 0xFF0E9A47 : 0xFF087F3C) : 0xFF1A1E24);
-                        g.drawCenteredString(mc.font, Component.translatable(c.learned() ? "gui.botwclimb.recipe_button_known" : c.craftable() ? "gui.botwclimb.recipe_button" : "gui.botwclimb.recipe_button_missing"),
-                                bx + bw / 2, c.btnY() + (BTN_H - 8) / 2, c.craftable() ? 0xFFFFFFFF : MUTED);
+                        GlassUi.button(g, mc.font, Component.translatable(c.learned() ? "gui.botwclimb.recipe_button_known" : c.craftable() ? "gui.botwclimb.recipe_button" : "gui.botwclimb.recipe_button_missing"),
+                                c.x() + CARD_PAD, c.btnY(), c.w() - CARD_PAD * 2, BTN_H, hot, c.craftable(), true);
                     }
                 }
                 com.botwclimb.client.ClientCompat.popPose(g);
             }
         }
-        // the button: a vanilla button with the worn fabric's pattern on it, pressed in while the menu is open
-        int[] bp = buttonPos(screen);
-        boolean overButton = overButton(screen, mx, my);
-        com.botwclimb.client.ClientCompat.blitSprite(g, open || overButton ? BUTTON_ON : BUTTON, bp[0], bp[1], BUTTON_W, BUTTON_H);
-        com.botwclimb.client.ClientCompat.blit(g, FabricRegistry.byIndex(selected).texture(), bp[0] + 3, bp[1] + 3, 12, 12, 10f, 48f, 20, 14, 128, 64);
         if (itemTip != null) g.renderTooltip(mc.font, itemTip, mx, my);
         else if (tooltip != null) g.renderTooltip(mc.font, tooltip, Optional.empty(), mx, my);
         else if (overButton && !open) g.renderTooltip(mc.font, Component.translatable("gui.botwclimb.cloth_button_tip"), mx, my);
@@ -343,6 +337,15 @@ public final class FabricPicker {
         if (event.getButton() == 0 && FabricUnlocks.has(player, row)) {
             com.botwclimb.client.ClientCompat.sendToServer(new ParagliderFabricPayload(row));
             player.getData(BotwClimb.PARAGLIDER).fabric = row; // show it straight away
+        }
+    }
+
+    /** Opens the menu ({@code row} -1) or shows a fabric's recipe, without a mouse (dev tooling). */
+    public static void press(AbstractContainerScreen<?> screen, int row) {
+        if (row < 0) open = true;
+        else {
+            info = row;
+            infoAt = net.minecraft.Util.getMillis();
         }
     }
 

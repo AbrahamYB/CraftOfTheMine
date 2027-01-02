@@ -40,6 +40,20 @@ public final class AutoShots {
 
     private AutoShots() {}
 
+    /** The paraglider's cloth menu in the inventory: the button, the list, a fabric to learn and one that is known. */
+    private static void fabrics(Minecraft mc, int at) {
+        if (at == 10) mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+        if (at == 18) snap("ui_1_inventory.png");
+        if (!(mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> s)) return;
+        if (at == 20) com.botwclimb.client.paraglider.FabricPicker.press(s, -1);
+        if (at == 22) com.botwclimb.client.paraglider.FabricPicker.press(s, 1);
+        if (at == 32) snap("ui_2_cloth_locked.png");
+        if (at == 34) mc.player.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STRING, 64));
+        if (at == 36) com.botwclimb.client.paraglider.FabricPicker.press(s, 0);
+        if (at == 48) snap("ui_3_cloth_first.png");
+        if (at == 50) mc.setScreen(null);
+    }
+
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         if (!ON || Boolean.getBoolean("botwclimb.ultra")) return; // Ultrahand has its own scene (AutoUltra)
@@ -104,6 +118,12 @@ public final class AutoShots {
                 }
             }
             case 40 -> { // one screen every 12 ticks: open, let it draw, snap
+                if (wait == 1 && Integer.getInteger("botwclimb.gui") != null) {
+                    mc.options.guiScale().set(Integer.getInteger("botwclimb.gui"));
+                    //? if <26.1
+                    mc.resizeDisplay();
+                }
+                fabrics(mc, wait);
                 if (wait == 58) mc.setScreen(new net.minecraft.client.gui.screens.PauseScreen(true)); // the pause menu with our button beside Report Bugs
                 if (wait == 66) snap("ui_5_pause.png");
                 if (wait == 68) mc.setScreen(new com.botwclimb.client.ModMenu.Menu(mc.screen));
@@ -119,6 +139,15 @@ public final class AutoShots {
                 if (wait == 110) snap("ui_9_guide_notes.png");
                 if (wait == 114) mc.setScreen(new com.botwclimb.client.BotwConfigScreen(null));
                 if (wait == 122) snap("ui_10_config.png");
+                //? if <1.21.9 {
+                if (wait >= 115 && wait < 121 && mc.screen instanceof com.botwclimb.client.BotwConfigScreen c) { // the keyboard: to the first row, switched and back; then the mouse
+                    if (wait == 115) mc.setLastInputType(net.minecraft.client.InputType.KEYBOARD_TAB);
+                    if (wait == 116) c.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_TAB, 0, 0);
+                    if (wait == 117 || wait == 118) c.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0);
+                    if (wait == 119 && c.children().get(1) instanceof net.minecraft.client.gui.components.AbstractWidget w) c.mouseClicked(w.getX() + 5, w.getY() + 5, 0);
+                    BotwClimb.LOGGER.info("AutoShots: settings at {}: {} {}, focus {}", wait, com.botwclimb.client.ClientConfig.gliderCameraValue().get(), com.botwclimb.client.ClientConfig.ascendCameraValue().get(), c.getFocused());
+                }
+                //?}
                 if (wait == 123) server.execute(() -> { // the altar's Ascend page: without a shard, then learned
                     player().setData(BotwClimb.ASCEND_LEARNED, false);
                     player().setData(BotwClimb.STAMINA_UPGRADES, 3);
@@ -135,6 +164,7 @@ public final class AutoShots {
                 if (wait == 160) snap("ui_14_altar_maxed.png");
                 if (wait == 161 && mc.screen instanceof com.botwclimb.client.altar.AltarScreen altar) altar.mouseClicked(altar.helpCentre()[0], altar.helpCentre()[1], 0); // the "?": the altar's lesson
                 if (wait == 163) snap("ui_15_altar_lesson.png");
+                if (wait == 163 && Boolean.getBoolean("botwclimb.screensonly")) mc.stop();
                 int n = (wait - 168) / 3;
                 if (wait == 164) { // the Ascend lesson, a still every 8 ticks of it
                     com.botwclimb.client.guide.GuideScreen.clockOverride = 0f;

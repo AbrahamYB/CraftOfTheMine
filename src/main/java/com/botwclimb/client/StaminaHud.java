@@ -49,6 +49,9 @@ public final class StaminaHud {
     /** For other screens that draw the same wheel arcs: sets up the drawing and edge softness. Pair with {@link #endDraw()}. */
     public static void beginDraw(Minecraft mc, GuiGraphics g) {
         feather = (float) (0.55 / Math.max(1.0, mc.getWindow().getGuiScale()));
+        //? if >=1.21.2 && <1.21.5 {
+        /*g.flush(); // the rings are drawn at once here, a panel under them only at the end of the frame: draw it now, or it covers them
+        *///?}
         GuiShapes.begin(g);
     }
 

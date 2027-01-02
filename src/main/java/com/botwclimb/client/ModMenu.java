@@ -21,7 +21,7 @@ import org.joml.Matrix4f;
 /**
  * The mod's own menu, reached from a small stamina-wheel button to the right of a row of the pause menu and the title screen, so
  * the settings are one click away without another mod's mod list. The idea of a button beside the vanilla menu rows comes from
- * the Create mod (by the Create Team); this is our own code and our own look, the dark panel of the altar screen.
+ * the Create mod (by the Create Team); this is our own code and our own look, the glass of the altar screen.
  */
 @EventBusSubscriber(modid = BotwClimb.MOD_ID, value = Dist.CLIENT)
 public final class ModMenu {
@@ -72,10 +72,14 @@ public final class ModMenu {
         StaminaHud.endDraw();
     }
 
-    /** The menu itself, laid out like Create's: the emblem, the name and version on a dark strip, then plain Minecraft buttons over the usual menu background. */
+    /** The menu itself, in the glass of the altar screen: the emblem, the name and version, then the buttons (the game's own, so the keyboard works; only the look is ours). */
     public static final class Menu extends Screen {
-        private static final int BTN_W = 200, BTN_H = 20;
+        private static final int W = 190, PAD = 12, BUTTON_H = 18, GAP = 4;
+        private static final float WHEEL_S = 1.1f;
+        private static final int WHEEL_R = Math.round(StaminaHud.RINGS[2][1] * WHEEL_S), NAME_Y = PAD + 2 * WHEEL_R + PAD, FIRST_Y = NAME_Y + GlassUi.INK + PAD;
+        private static final int H = FIRST_Y + 4 * BUTTON_H + 2 * GAP + PAD + PAD;
         private final Screen parent;
+        private final java.util.List<Button> buttons = new java.util.ArrayList<>();
         private final String version = ModList.get().getModContainerById(BotwClimb.MOD_ID).map(c -> c.getModInfo().getVersion().toString()).orElse("");
 
         public Menu(Screen parent) {
@@ -83,30 +87,39 @@ public final class ModMenu {
             this.parent = parent;
         }
 
-        /** Where the first button sits; the emblem and name hang above it. */
-        private int firstY() {
-            return height / 4 + 48;
+        private int left() {
+            return (width - W) / 2;
+        }
+
+        private int top() {
+            return Math.max(4, (height - H) / 2);
         }
 
         @Override
         protected void init() {
-            int x = (width - BTN_W) / 2, y = firstY();
-            addRenderableWidget(Button.builder(Component.translatable("gui.botwclimb.menu.configure"), b -> minecraft.setScreen(new BotwConfigScreen(this))).bounds(x, y, BTN_W, BTN_H).build());
-            addRenderableWidget(Button.builder(Component.translatable("gui.botwclimb.menu.guide"), b -> minecraft.setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), 0, this))).bounds(x, y + 24, BTN_W, BTN_H).build());
-            addRenderableWidget(Button.builder(Component.translatable("gui.botwclimb.menu.issues"), b -> ConfirmLinkScreen.confirmLinkNow(this, /*? if >=26.3 {*//*java.net.URI.create(ISSUES)*//*?} else {*/ISSUES/*?}*/)).bounds(x, y + 48, BTN_W, BTN_H).build());
-            addRenderableWidget(Button.builder(Component.translatable("gui.botwclimb.menu.back"), b -> onClose()).bounds(x, y + 80, BTN_W, BTN_H).build());
+            buttons.clear();
+            add("configure", b -> minecraft.setScreen(new BotwConfigScreen(this)));
+            add("guide", b -> minecraft.setScreen(new com.botwclimb.client.guide.GuideScreen(com.botwclimb.client.guide.GuideScenes.all(), 0, this)));
+            add("issues", b -> ConfirmLinkScreen.confirmLinkNow(this, /*? if >=26.3 {*//*java.net.URI.create(ISSUES)*//*?} else {*/ISSUES/*?}*/));
+            add("back", b -> onClose());
+        }
+
+        private void add(String key, Button.OnPress press) {
+            int n = buttons.size(), y = top() + FIRST_Y + n * (BUTTON_H + GAP) + (n == 3 ? PAD - GAP : 0); // the way back stands apart
+            buttons.add(addWidget(Button.builder(Component.translatable("gui.botwclimb.menu." + key), press).bounds(left() + PAD, y, W - 2 * PAD, BUTTON_H).build()));
         }
 
         @Override
         public void render(GuiGraphics g, int mx, int my, float pt) {
-            super.render(g, mx, my, pt);
-            int cx = width / 2, y = firstY();
-            wheel(g, cx, y - 66f, 1.25f);
-            Component name = title.copy().withStyle(st -> st.withColor(0x00F25A)).append(Component.literal(" v" + version).withStyle(st -> st.withColor(0xFFFFFF)));
-            int tw = font.width(name);
-            g.fill(cx - tw / 2 - 10, y - 30, cx + tw / 2 + 10, y - 14, 0xAA000000);
-            g.drawCenteredString(font, name, cx, y - 26, 0xFFFFFFFF);
-            g.drawCenteredString(font, Component.translatable("gui.botwclimb.menu.credit"), cx, height - 12, 0xFFA0A0A0);
+            //? if <1.21.6
+            renderBackground(g, mx, my, pt); // from 1.21.6 the game draws the background itself first (twice blurs twice, which crashes)
+            int x = left(), y = top();
+            GlassUi.panel(g, x, y, W, H);
+            wheel(g, x + W / 2f, y + PAD + WHEEL_R, WHEEL_S);
+            Component name = title.copy().withStyle(st -> st.withColor(GlassUi.GREEN & 0xFFFFFF)).append(Component.literal(" v" + version).withStyle(st -> st.withColor(GlassUi.MUTED & 0xFFFFFF)));
+            GlassUi.centredAt(g, font, name, x + W / 2f, y + NAME_Y, 0xFFFFFFFF);
+            for (Button b : buttons) GlassUi.button(g, font, b.getMessage(), b.getX(), b.getY(), b.getWidth(), b.getHeight(), GlassUi.lit(b, mx, my), true, false);
+            GlassUi.centredAt(g, font, Component.translatable("gui.botwclimb.menu.credit"), width / 2f, height - 12, 0xFFA0A0A0);
         }
 
         @Override
