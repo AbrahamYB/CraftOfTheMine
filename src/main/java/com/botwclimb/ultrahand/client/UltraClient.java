@@ -220,6 +220,7 @@ public final class UltraClient {
             FALLING.clear();
             STUCK.clear();
             ClimbCamera.shoulder = false;
+            UltraChosen.tick(mc, null);
             return;
         }
         if (mc.isPaused()) return;
@@ -238,12 +239,16 @@ public final class UltraClient {
         Act a = mine();
         ClimbCamera.shoulder = a != null || clock - stuck < LINGER; // the view stays a moment to see it stick
         turning(mc, a);
-        if (a == null) return;
+        if (a == null) {
+            UltraChosen.tick(mc, null);
+            return;
+        }
         for (KeyMapping slot : mc.options.keyHotbarSlots) while (slot.consumeClick()) { /* the hands are busy, and the turn key may be one of these */ }
         while (mc.options.keyAttack.consumeClick()) if (mc.screen == null) ask(UltraNet.STOP, BlockPos.ZERO);
         while (mc.options.keyUse.consumeClick()) if (mc.screen == null) press();
         aim(mc, a);
         aimed(a);
+        UltraChosen.tick(mc, a.target);
         UltraWorld.scan(mc, clock);
         UltraField.look(mc, clock);
     }

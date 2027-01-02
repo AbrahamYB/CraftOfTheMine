@@ -38,7 +38,7 @@ final class UltraShape {
     private UltraShape() {}
 
     /** How far in from its edges a block is round, in blocks, and in how many steps. */
-    static final float ROUND = 3f / 16f;
+    static final float ROUND = 2f / 16f;
     private static final int STEPS = 3;
 
     // ---- the bend
@@ -199,12 +199,44 @@ final class UltraShape {
         return box.minmax((other.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : other.bounds()).move(half));
     }
 
+    /** A chest, a shulker box and the like, drawn as they stand in the world: turned the way they are, which their item is not. */
+    private static boolean own(Minecraft mc, BlockState s, PoseStack ps, MultiBufferSource source) {
+        if (s.getRenderShape() != RenderShape.ENTITYBLOCK_ANIMATED || s.getBlock() instanceof BedBlock || !(s.getBlock() instanceof net.minecraft.world.level.block.EntityBlock of)) return false;
+        var be = of.newBlockEntity(new BlockPos(0, -4096, 0), s); // where there is nothing beside it
+        var how = be == null ? null : mc.getBlockEntityRenderDispatcher().getRenderer(be);
+        if (how == null) return false;
+        be.setLevel(mc.level);
+        how.render(be, 0f, ps, source, 0, OverlayTexture.NO_OVERLAY);
+        return true;
+    }
+
+    /** Whether a block of the world can be drawn by us instead, round, and look the same otherwise. */
+    static boolean bends(Minecraft mc, BlockState s, BlockPos at) {
+        if (s.hasOffsetFunction() || s.getRenderShape() == RenderShape.INVISIBLE || s.getBlock() instanceof BedBlock) return false;
+        if (s.hasBlockEntity()) { // what a machine draws besides its model we do not have
+            var be = mc.level.getBlockEntity(at);
+            if (s.getRenderShape() == RenderShape.MODEL && be != null && mc.getBlockEntityRenderDispatcher().getRenderer(be) != null) return false;
+        }
+        AABB box = box(mc, s, at);
+        if ((box.getXsize() < 0.5 ? 1 : 0) + (box.getYsize() < 0.5 ? 1 : 0) + (box.getZsize() < 0.5 ? 1 : 0) > 1) return false; // nothing of it would be round
+        Model model = MODELS.get(s);
+        if (model == null) MODELS.put(s, model = take(mc, s));
+        return model.parts != null && !model.parts.isEmpty();
+    }
+
+    /** The boxes a block is made of (stairs are two), so that its colour and its outline keep to it and leave its gaps open. */
+    static List<AABB> boxes(Minecraft mc, BlockState s, BlockPos at) {
+        if (Ultrahand.half(s) != null) return List.of(box(mc, s, at));
+        List<AABB> all = s.getShape(mc.level, at).toAabbs();
+        return all.isEmpty() || all.size() > 16 ? List.of(box(mc, s, at)) : all;
+    }
+
     private static Model take(Minecraft mc, BlockState s) {
         Map<RenderType, Part> got = new LinkedHashMap<>();
         MultiBufferSource source = type -> got.computeIfAbsent(type, t -> new Part());
         try {
             PoseStack ps = new PoseStack();
-            mc.getBlockRenderer().renderSingleBlock(s, ps, source, 0, OverlayTexture.NO_OVERLAY);
+            if (!own(mc, s, ps, source)) mc.getBlockRenderer().renderSingleBlock(s, ps, source, 0, OverlayTexture.NO_OVERLAY);
             BlockPos half = Ultrahand.half(s);
             if (half != null && s.getRenderShape() == RenderShape.MODEL) { // a door, a tall plant; a bed is drawn whole
                 ps.translate(half.getX(), half.getY(), half.getZ());
@@ -243,20 +275,86 @@ final class UltraShape {
         void quad(Vector3f a, Vector3f b, Vector3f c, Vector3f d, Vector3f normal);
     }
 
-    /** The outside of a round block with this box, a piece at a time. */
-    static void shell(AABB box, float round, Face to) {
+    /** The outside of one box of a round block, a piece at a time. {@code whole}: the block's own box, whose edges are the round ones. */
+    static void shell(AABB part, AABB whole, float round, Face to) {
         for (Direction d : Direction.values()) {
-            Vector3f[] c = side(box, d);
-            float[] us = cuts(c[0], c[1], box), vs = cuts(c[0], c[3], box);
+            Vector3f[] c = side(part, d);
+            float[] us = cuts(c[0], c[1], whole), vs = cuts(c[0], c[3], whole);
             Vector3f[][] at = new Vector3f[us.length][vs.length], normal = new Vector3f[us.length][vs.length];
             for (int i = 0; i < us.length; i++) for (int j = 0; j < vs.length; j++) {
                 Vector3f p = new Vector3f(c[0]).lerp(c[1], us[i]).add(new Vector3f(c[3]).sub(c[0]).mul(vs[j])), was = new Vector3f(p), n = d.step();
-                bend(p, n, box);
+                bend(p, n, whole);
                 at[i][j] = was.lerp(p, round);
                 normal[i][j] = n;
             }
             for (int i = 0; i + 1 < us.length; i++) for (int j = 0; j + 1 < vs.length; j++)
-                to.quad(at[i][j], at[i + 1][j], at[i + 1][j + 1], at[i][j + 1], new Vector3f(normal[i][j]).add(normal[i + 1][j + 1]).normalize());
+            {
+                Vector3f out = new Vector3f(at[i + 1][j + 1]).sub(at[i][j]).cross(new Vector3f(at[i][j + 1]).sub(at[i + 1][j])), side = new Vector3f(normal[i][j]).add(normal[i + 1][j + 1]);
+                if (out.lengthSquared() < 1e-12f) out.set(side);
+                else if (out.dot(side) < 0f) out.negate();
+                to.quad(at[i][j], at[i + 1][j], at[i + 1][j + 1], at[i][j + 1], out.normalize());
+            }
+        }
+    }
+
+    /** A corner of the outside: its place from the camera, and which way the line round the block lies from it. */
+    private record Corner(Vector3f at, Vector3f out, boolean low) {}
+
+    interface Line {
+        void piece(Vector3f a, Vector3f outA, Vector3f b, Vector3f outB);
+    }
+
+    /**
+     * The line round one box of a block as it is seen from the camera: wherever a piece that faces it meets one that does not. {@code m}: from
+     * the block to the camera. {@code all}: every box of the block, where two of them meet there is no line. {@code stands}: it stands on something, there is no line along its foot.
+     */
+    static void outline(AABB part, List<AABB> all, AABB whole, float round, Matrix4f m, boolean stands, Line to) {
+        Map<Long, Corner> corners = new HashMap<>();
+        Map<List<Long>, Integer> edges = new HashMap<>(); // 1: a piece beside it faces the camera, 2: one looks away
+        float in = 0.06f;
+        AABB core = new AABB(part.minX + Math.min(in, part.getXsize() / 2), part.minY + Math.min(in, part.getYsize() / 2), part.minZ + Math.min(in, part.getZsize() / 2),
+                part.maxX - Math.min(in, part.getXsize() / 2), part.maxY - Math.min(in, part.getYsize() / 2), part.maxZ - Math.min(in, part.getZsize() / 2));
+        for (Direction d : Direction.values()) {
+            Vector3f[] c = side(part, d);
+            float[] us = cuts(c[0], c[1], whole), vs = cuts(c[0], c[3], whole);
+            long[][] id = new long[us.length][vs.length];
+            for (int i = 0; i < us.length; i++) for (int j = 0; j < vs.length; j++) {
+                Vector3f p = new Vector3f(c[0]).lerp(c[1], us[i]).add(new Vector3f(c[3]).sub(c[0]).mul(vs[j])), was = new Vector3f(p);
+                id[i][j] = (long) Math.round((p.x + 4f) * 1024f) << 40 | (long) Math.round((p.y + 4f) * 1024f) << 20 | Math.round((p.z + 4f) * 1024f);
+                corners.computeIfAbsent(id[i][j], k -> {
+                    Vector3f away = new Vector3f(p.x - (float) Mth.clamp(p.x, core.minX, core.maxX), p.y - (float) Mth.clamp(p.y, core.minY, core.maxY), p.z - (float) Mth.clamp(p.z, core.minZ, core.maxZ));
+                    boolean low = was.y < part.minY + 0.01;
+                    bend(p, d.step(), whole);
+                    Vector3f at = m.transformPosition(was.lerp(p, round)), out = m.transformDirection(away), eye = new Vector3f(at).normalize();
+                    out.sub(eye.mul(out.dot(eye)));
+                    return new Corner(at, out.lengthSquared() < 1e-10f ? out.zero() : out.normalize(), low);
+                });
+            }
+            Vector3f way = m.transformDirection(d.step());
+            for (int i = 0; i + 1 < us.length; i++) for (int j = 0; j + 1 < vs.length; j++) {
+                Vector3f a = corners.get(id[i][j]).at, b = corners.get(id[i + 1][j]).at, e = corners.get(id[i + 1][j + 1]).at, f = corners.get(id[i][j + 1]).at;
+                Vector3f n = new Vector3f(e).sub(a).cross(new Vector3f(f).sub(b));
+                if (n.dot(way) < 0f) n.negate();
+                int what = n.dot(a) < 0f ? 1 : 2;
+                long[] ring = {id[i][j], id[i + 1][j], id[i + 1][j + 1], id[i][j + 1]};
+                for (int k = 0; k < 4; k++) {
+                    long p = ring[k], q = ring[(k + 1) % 4];
+                    edges.merge(List.of(Math.min(p, q), Math.max(p, q)), what, (x, y) -> x | y);
+                }
+            }
+        }
+        Matrix4f back = all.size() < 2 ? null : new Matrix4f(m).invert();
+        for (var e : edges.entrySet()) {
+            if (e.getValue() != 3) continue;
+            Corner a = corners.get(e.getKey().get(0)), b = corners.get(e.getKey().get(1));
+            if (back != null) {
+                Vector3f beside = back.transformPosition(new Vector3f(a.at).add(b.at).mul(0.5f).add(new Vector3f(a.out).add(b.out).mul(0.01f)));
+                boolean inside = false;
+                for (AABB one : all) if (one.minX < part.minX - 0.01 || one.minY < part.minY - 0.01 || one.minZ < part.minZ - 0.01 || one.maxX > part.maxX + 0.01 || one.maxY > part.maxY + 0.01 || one.maxZ > part.maxZ + 0.01)
+                    inside |= one.inflate(0.012).contains(beside.x, beside.y, beside.z);
+                if (inside) continue;
+            }
+            if (!stands || !a.low || !b.low) to.piece(a.at, a.out, b.at, b.out);
         }
     }
 

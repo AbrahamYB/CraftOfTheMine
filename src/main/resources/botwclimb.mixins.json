@@ -4,6 +4,6 @@
   "package": "com.botwclimb.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": ["SlowedPathMixin"],
-  "client": ["PlayerModelMixin", "PlayerJointsMixin", "ArmorJointsMixin", "ArmorJointsCopyMixin", "CubeFacesMixin", "HudLightMixin", "CapeLayerMixin", "RideCameraMixin", "RideStandMixin", "UltraCameraMixin", "FallingBlockRendererMixin", "SoundEngineMixin", "SoundManagerAccess", "SoundEngineAccess", "AlSourceAccess"],
+  "client": ["PlayerModelMixin", "PlayerJointsMixin", "ArmorJointsMixin", "ArmorJointsCopyMixin", "CubeFacesMixin", "HudLightMixin", "CapeLayerMixin", "RideCameraMixin", "RideStandMixin", "UltraCameraMixin", "UltraHideMixin", "UltraHideSodiumMixin", "FallingBlockRendererMixin", "SoundEngineMixin", "SoundManagerAccess", "SoundEngineAccess", "AlSourceAccess"],
   "injectors": { "defaultRequire": 1 }
 }

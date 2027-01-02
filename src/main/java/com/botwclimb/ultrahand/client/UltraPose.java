@@ -54,8 +54,16 @@ public final class UltraPose {
             public TotkCloth.Move move(AbstractClientPlayer p, float pt) {
                 return cape(p, pt, WORN.get(p.getId()));
             }
+
+            @Override
+            public TotkCloth.Hang hang() {
+                return HANG;
+            }
         });
     }
+
+    /** They look about all the time, and that is a turn of the body: the cape swings after it a little, as one board, and under the turned shoulders its hem hangs straight behind the legs. */
+    private static final TotkCloth.Hang HANG = new TotkCloth.Hang(0.85f, 0.2f, 0.08f, 0.15f, 1f, 0.8f, 0.25f);
 
     /** What moves the cape of a player using Ultrahand: their turning, their rising and falling, and the air as they walk or fly. */
     private static TotkCloth.Move cape(AbstractClientPlayer p, float pt, float[] worn) {
@@ -63,7 +71,7 @@ public final class UltraPose {
         double dx = p.getX() - p.xo, dz = p.getZ() - p.zo;
         float ahead = (float) (dz * cos - dx * sin), right = (float) (-dx * cos - dz * sin);
         return new TotkCloth.Move(-1L - (long) worn[3], UltraClient.now(), -yaw, (float) (Mth.lerp(pt, p.yo, p.getY()) - worn[4]), Float.NaN, false, false, new float[3], false,
-                air(right), air(ahead), false, smooth(Mth.lerp(pt, worn[1], worn[2])));
+                0.4f * air(right), air(ahead), false, smooth(Mth.lerp(pt, worn[1], worn[2])));
     }
 
     /** The air past the cape (pixels a tick) at a speed over the ground (blocks a tick): never so much that it stands straight out. */

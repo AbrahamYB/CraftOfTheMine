@@ -19,9 +19,13 @@ import net.neoforged.fml.common.EventBusSubscriber;
 final class AutoUltraPose {
     private AutoUltraPose() {}
 
-    static final boolean ON = Boolean.getBoolean("botwclimb.pose");
+    static final boolean ON = Boolean.getBoolean("botwclimb.pose") || AutoUltraMobs.ON;
 
     static void tick(Minecraft mc, BlockPos base, int t) {
+        if (AutoUltraMobs.ON) {
+            AutoUltraMobs.tick(mc, base, t);
+            return;
+        }
         var p = mc.player;
         var keys = mc.options;
         if (t == 0) {
@@ -96,7 +100,16 @@ final class AutoUltraPose {
         if (t == 258) UltraClient.toggle();
         if (t >= 258) see(mc, false);
         if (t == 260 || t == 263 || t == 268) shot(mc, "left", t);
-        if (t == 272) mc.stop();
+        if (t == 272) { // aiming, and looking about
+            p.getAbilities().flying = false;
+            UltraClient.toggle();
+        }
+        if (t >= 284 && t < 308) {
+            p.setXRot(12);
+            p.setYRot(p.getYRot() + (t < 296 ? 14 : -14));
+            if (t % 3 == 1) shot(mc, "look", t);
+        }
+        if (t == 310) mc.stop();
     }
 
     private static void see(Minecraft mc, boolean front) {

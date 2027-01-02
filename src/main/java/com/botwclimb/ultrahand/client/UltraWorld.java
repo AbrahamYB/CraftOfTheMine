@@ -90,7 +90,7 @@ public final class UltraWorld {
     @SubscribeEvent
     public static void onStage(RenderLevelStageEvent event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || UltraClient.ACTS.isEmpty() && UltraClient.LOOSE.isEmpty() && UltraClient.STUCK.isEmpty() && field <= 0f) {
+        if (mc.level == null || UltraClient.ACTS.isEmpty() && UltraClient.LOOSE.isEmpty() && UltraClient.STUCK.isEmpty() && UltraChosen.SHOWN.isEmpty() && field <= 0f) {
             UltraShape.forget();
             LET_GO.clear();
             return;
@@ -195,6 +195,26 @@ public final class UltraWorld {
         }
     }
 
+    /** Soft light along a line, the same distance all round it. */
+    private static void halo(BufferBuilder b, Vector3f from, Vector3f to, float r, int rgb, float a) {
+        Vector3f eye = new Vector3f(from).add(to).mul(-0.5f).normalize(), along = new Vector3f(to).sub(from);
+        along.sub(new Vector3f(eye).mul(along.dot(eye)));
+        if (along.lengthSquared() < 1e-6f) along.set(up);
+        along.normalize();
+        Vector3f side = new Vector3f(along).cross(eye);
+        int half = 8, n = half * 2 + 2; // round one end, along, round the other
+        for (int ring = 0; ring < 5; ring++) for (int i = 0; i < n; i++) {
+            float k0 = ring / 5f, k1 = (ring + 1) / 5f;
+            for (int k = 0; k < 4; k++) {
+                int c = (i + (k == 1 || k == 2 ? 1 : 0)) % n;
+                boolean far = c <= half;
+                float an = Mth.PI * (far ? c / (float) half : 1f + (c - half - 1) / (float) half), d = r * (k < 2 ? k0 : k1);
+                Vector3f p = new Vector3f(far ? to : from).add(new Vector3f(side).mul(Mth.cos(an) * d)).add(new Vector3f(along).mul(Mth.sin(an) * d));
+                v(b, p.x, p.y, p.z, rgb, a * fallOff(Math.max(0f, ((k < 2 ? k0 : k1) - 0.4f) / 0.6f)));
+            }
+        }
+    }
+
     private static float fallOff(float k) {
         return (1f - k) * (1f - k);
     }
@@ -233,6 +253,10 @@ public final class UltraWorld {
         PoseStack ps = event.getPoseStack();
         Vec3 c = ClientCompat.cameraPos();
         for (UltraClient.Act a : UltraClient.ACTS.values()) if (a.at != null && a.block != null && a.phase >= Ultrahand.HOLD) block(mc, ps, buffers, a.block, a.at(pt).subtract(c), a.at(pt), a.turn(pt), round(a));
+        for (var e : UltraChosen.SHOWN.entrySet()) {
+            Vec3 at = Vec3.atCenterOf(e.getKey());
+            block(mc, ps, buffers, e.getValue().state, at.subtract(c), at, new Quaternionf(), e.getValue().round(pt));
+        }
         LET_GO.keySet().retainAll(UltraClient.LOOSE.keySet());
         for (var e : UltraClient.LOOSE.entrySet()) {
             var entity = mc.level.getEntity(e.getKey());
@@ -253,7 +277,8 @@ public final class UltraWorld {
 
     /** How round a held block is: it becomes so as it is taken, and is square again as it reaches its place. */
     private static float round(UltraClient.Act a) {
-        return a.phase == Ultrahand.HOLD ? smooth(a.age() / 5f) : 1f - smooth(a.age() / (Ultrahand.PULL_TICKS - 1.5f));
+        return a.phase == Ultrahand.HOLD ? a == UltraClient.mine() ? 1f : smooth(a.age() / 5f) : // one's own was round already as it was aimed at
+                 1f - smooth(a.age() / (Ultrahand.PULL_TICKS - 1.5f));
     }
 
     private static void block(Minecraft mc, PoseStack ps, net.minecraft.client.renderer.MultiBufferSource buffers, BlockState s, Vec3 rel, Vec3 at, Quaternionf turn, float round) {
@@ -288,8 +313,27 @@ public final class UltraWorld {
     private static void tints(Minecraft mc, UltraClient.Act a) {
         float in = smooth(field) * 0.60f;
         BlockPos target = a == null ? null : a.target;
-        for (BlockPos p : movable) if (!p.equals(target) && Ultrahand.movable(mc.level.getBlockState(p), mc.level, p)) tint(mc, p, ORANGE, in);
-        if (target != null) tint(mc, target, GREEN, in * 1.1f);
+        for (BlockPos p : movable) if (!p.equals(target) && !UltraChosen.SHOWN.containsKey(p) && Ultrahand.movable(mc.level.getBlockState(p), mc.level, p)) tint(mc, p, ORANGE, in);
+        if (target != null && !UltraChosen.SHOWN.containsKey(target)) tint(mc, target, GREEN, in * 1.1f);
+        float pt = ClientCompat.partialTick(false);
+        for (var e : UltraChosen.SHOWN.entrySet()) { // green while it is aimed at, then orange again if it was
+            float k = e.getValue().round(pt), much = e.getValue().state.is(Ultrahand.GLOWS) ? 1f : k;
+            cover(mc, e.getValue().state, new Matrix4f().translation(rel(Vec3.atLowerCornerOf(e.getKey()))), k, mix(ORANGE, GREEN, k), mix(ORANGE_RIM, GREEN_RIM, k), in * 1.06f * much, smooth(field) * much, true);
+        }
+    }
+
+    /** The colour on a round block, and the bright line round it. {@code m}: where its lowest corner is. */
+    private static void cover(Minecraft mc, BlockState s, Matrix4f m, float round, int rgb, int rim, float a, float line, boolean stands) {
+        AABB whole = UltraShape.box(mc, s, BlockPos.ZERO);
+        var all = UltraShape.boxes(mc, s, BlockPos.ZERO);
+        for (AABB box : all) {
+            UltraShape.shell(box.inflate(0.004), whole.inflate(0.004), round, (p0, p1, p2, p3, n) -> {
+                Vector3f q = m.transformPosition(new Vector3f(p0)), out = m.transformDirection(new Vector3f(n));
+                if (out.dot(q) < 0f) quad(blend, q, m.transformPosition(new Vector3f(p1)), m.transformPosition(new Vector3f(p2)), m.transformPosition(new Vector3f(p3)), mix(0, rgb, 0.86f + 0.14f * out.y), a);
+            });
+            UltraShape.outline(box.inflate(0.004), all, whole.inflate(0.004), round, m, stands, (p, outP, q, outQ) ->
+                    quad(blend, p, q, new Vector3f(outQ).mul((float) RIM).add(q), new Vector3f(outP).mul((float) RIM).add(p), rim, line));
+        }
     }
 
     /** A bright rim round the outline of a box: its far sides, a little larger, seen past its edges. */
@@ -309,7 +353,7 @@ public final class UltraWorld {
 
     private static final double RIM = 0.03;
 
-    /** The colour on a block of the world: a plate with round corners on each side that can be seen. The block under it stays as the world draws it. */
+    /** The colour on a block of the world: on each side that can be seen. The block under it stays as the world draws it, corners and all. */
     private static void tint(Minecraft mc, BlockPos p, int rgb, float alpha) {
         BlockState s = mc.level.getBlockState(p);
         BlockPos half = Ultrahand.half(s);
@@ -318,8 +362,7 @@ public final class UltraWorld {
         if (shape.isEmpty()) return;
         AABB box = UltraShape.box(mc, s, p).inflate(0.002);
         boolean full = net.minecraft.world.level.block.Block.isShapeFullBlock(shape), green = rgb == GREEN;
-        double x = p.getX() - cam.x, y = p.getY() - cam.y, z = p.getZ() - cam.z, far = x * x + y * y + z * z;
-        int steps = rgb == GREEN || far < 64 ? 5 : far < 196 ? 2 : 1;
+        double x = p.getX() - cam.x, y = p.getY() - cam.y, z = p.getZ() - cam.z;
         for (Direction d : Direction.values()) {
             Direction.Axis axis = d.getAxis();
             double plane = (d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? box.max(axis) : box.min(axis)) + axis.choose(x, y, z);
@@ -333,38 +376,15 @@ public final class UltraWorld {
                 lines.addVertex((float) (lx + x), (float) (ly + y), (float) (lz + z)).setUv((float) ((axis == Direction.Axis.X ? wy : wx) / 16 + 0.37), (float) ((axis == Direction.Axis.Z ? wy : wz) / 16 + 0.11)).setColor(255, 255, 255, (int) (255 * Mth.clamp(alpha * 1.2f, 0f, 1f)));
             }
             float shade = d == Direction.DOWN ? 0.7f : d == Direction.UP ? 1f : axis == Direction.Axis.Z ? 0.92f : 0.82f;
-            plate(axis, plane, box, x, y, z, steps, mix(0, rgb, shade), alpha);
+            Direction.Axis i = axis == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X, j = axis == Direction.Axis.Y ? Direction.Axis.Z : Direction.Axis.Y;
+            slice(axis, plane, box.min(i) + i.choose(x, y, z), box.max(i) + i.choose(x, y, z), box.min(j) + j.choose(x, y, z), box.max(j) + j.choose(x, y, z), mix(0, rgb, shade), alpha);
         }
         rim(box.minX + x, box.minY + y, box.minZ + z, box.maxX + x, box.maxY + y, box.maxZ + z, green ? GREEN_RIM : ORANGE_RIM, Math.min(1f, alpha * 1.6f));
     }
 
-    /** A side of a box with its corners cut round, in slices. */
-    private static void plate(Direction.Axis axis, double plane, AABB box, double x, double y, double z, int steps, int rgb, float a) {
-        Direction.Axis i = axis == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X, j = axis == Direction.Axis.Y ? Direction.Axis.Z : Direction.Axis.Y;
-        double i0 = box.min(i) + i.choose(x, y, z), i1 = box.max(i) + i.choose(x, y, z), j0 = box.min(j) + j.choose(x, y, z), j1 = box.max(j) + j.choose(x, y, z);
-        float r = i1 - i0 < 0.5 || j1 - j0 < 0.5 ? 0f : UltraShape.ROUND; // a thin side stays as it is
-        if (r == 0f) {
-            slice(axis, plane, i0, i1, j0, i0, i1, j1, rgb, a);
-            return;
-        }
-        float under = a * 0.5f; // the block's own corners stay in the world: with less colour they step back, with none they would stand out
-        slice(axis, plane, i0, i1, j0, i0, i1, j1, rgb, under);
-        a = 1f - (1f - a) / (1f - under);
-        double in = r, up = 0;
-        for (int k = 1; k <= steps; k++) {
-            float t = Mth.HALF_PI * k / steps;
-            double in2 = r * (1 - Mth.sin(t)), up2 = r * (1 - Mth.cos(t));
-            slice(axis, plane, i0 + in, i1 - in, j0 + up, i0 + in2, i1 - in2, j0 + up2, rgb, a);
-            slice(axis, plane, i0 + in, i1 - in, j1 - up, i0 + in2, i1 - in2, j1 - up2, rgb, a);
-            in = in2;
-            up = up2;
-        }
-        slice(axis, plane, i0, i1, j0 + r, i0, i1, j1 - r, rgb, a);
-    }
-
-    private static void slice(Direction.Axis axis, double plane, double a0, double a1, double aj, double b0, double b1, double bj, int rgb, float a) {
+    private static void slice(Direction.Axis axis, double plane, double i0, double i1, double j0, double j1, int rgb, float a) {
         for (int k = 0; k < 4; k++) {
-            double i = k == 0 ? a0 : k == 1 ? a1 : k == 2 ? b1 : b0, j = k < 2 ? aj : bj;
+            double i = k == 1 || k == 2 ? i1 : i0, j = k < 2 ? j0 : j1;
             switch (axis) {
                 case X -> v(blend, plane, j, i, rgb, a);
                 case Y -> v(blend, i, plane, j, rgb, a);
@@ -373,21 +393,6 @@ public final class UltraWorld {
         }
     }
 
-    private static void face(BufferBuilder b, Matrix4f m, AABB x, Direction d, int rgb, float a) {
-        float x0 = (float) x.minX, y0 = (float) x.minY, z0 = (float) x.minZ, x1 = (float) x.maxX, y1 = (float) x.maxY, z1 = (float) x.maxZ;
-        float[][] c = switch (d) {
-            case DOWN -> new float[][] {{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}};
-            case UP -> new float[][] {{x0, y1, z0}, {x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}};
-            case NORTH -> new float[][] {{x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, {x1, y0, z0}};
-            case SOUTH -> new float[][] {{x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
-            case WEST -> new float[][] {{x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}};
-            case EAST -> new float[][] {{x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}};
-        };
-        for (float[] p : c) {
-            Vector3f at = m.transformPosition(new Vector3f(p[0], p[1], p[2]));
-            v(b, at.x, at.y, at.z, rgb, a);
-        }
-    }
 
     // ---- one player's hand
 
@@ -420,16 +425,8 @@ public final class UltraWorld {
         float let = a.phase == Ultrahand.PULL ? 1f - smooth((age - 1.5f) / 3f) : 1f; // let go to stick it: orange like the others, then itself again
         if (a.block != null && let > 0f) {
             Matrix4f m = new Matrix4f().translation(rel(at)).rotate(a.turn(pt)).translate(-0.5f, -0.5f, -0.5f);
-            int rgb = a.phase == Ultrahand.HOLD ? GREEN : ORANGE, rim = a.phase == Ultrahand.HOLD ? GREEN_RIM : ORANGE_RIM;
-            AABB box = UltraShape.box(mc, a.block, BlockPos.containing(at));
-            UltraShape.shell(box.inflate(0.004), round(a), (p0, p1, p2, p3, n) -> {
-                float y = m.transformDirection(new Vector3f(n)).y;
-                quad(blend, m.transformPosition(new Vector3f(p0)), m.transformPosition(new Vector3f(p1)), m.transformPosition(new Vector3f(p2)), m.transformPosition(new Vector3f(p3)), mix(0, rgb, 0.86f + 0.14f * y), 0.62f * let);
-            });
-            UltraShape.shell(box.inflate(RIM), round(a), (p0, p1, p2, p3, n) -> {
-                Vector3f q = m.transformPosition(new Vector3f(p0));
-                if (m.transformDirection(new Vector3f(n)).dot(q) > 0f) quad(blend, q, m.transformPosition(new Vector3f(p1)), m.transformPosition(new Vector3f(p2)), m.transformPosition(new Vector3f(p3)), rim, let);
-            });
+            boolean on = a.phase == Ultrahand.HOLD;
+            cover(mc, a.block, m, round(a), on ? GREEN : ORANGE, on ? GREEN_RIM : ORANGE_RIM, 0.62f * let, let, false);
         }
         if (a.phase == Ultrahand.HOLD) {
             under(mc, a, at, smooth((age - 6f) / 4f));
@@ -559,17 +556,21 @@ public final class UltraWorld {
         light = lightWas;
     }
 
-    /** The air round the fist. */
+    /** The light that clings to the forearm and the hand: brightest on them, gone a hand's breadth away. */
     private static void air(Matrix4f lower, boolean slim, float out, float held) {
         float x0 = slim ? -2f : -3f;
         int w = slim ? 3 : 4;
-        glow(light, lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, 2.5f / 16f, 0f)), 0.55f, mix(MINT, CYAN, held), 0.34f * out * (1f - 0.35f * held));
+        Vector3f elbow = lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, -3f / 16f, 0f)), fist = lower.transformPosition(new Vector3f((x0 + w / 2f) / 16f, 4.6f / 16f, 0f));
+        halo(blend, elbow, fist, 0.32f, mix(0x6FEFC8, CYAN, held), 0.60f * out);
+        halo(light, elbow, fist, 0.27f, mix(0x2E8F78, 0x0A8C9C, held), 0.45f * out);
     }
 
     /** The hand's light on a box of the body (model pixels), fading with the distance from the hand. */
     private static void lit(Matrix4f m, float x0, float y0, float x1, float y1, Vector3f hand, float a) {
         float e = 0.3f;
+        Vector3f mid = m.transformPosition(new Vector3f((x0 + x1) / 32f, (y0 + y1) / 32f, 0f));
         for (int side = 0; side < 4; side++) for (int row = 0; row < 3; row++) for (int c = 0; c < 2; c++) for (int k = 0; k < 4; k++) {
+            if (m.transformDirection(new Vector3f(side == 1 ? 1f : side == 3 ? -1f : 0f, 0f, side == 0 ? 1f : side == 2 ? -1f : 0f)).dot(mid) > -0.12f * mid.length()) continue; // seen from behind or from the edge it would be a line beside the body
             float u = (c + (k == 0 || k == 3 ? 0 : 1)) / 2f, y = Mth.lerp((row + (k < 2 ? 0 : 1)) / 3f, y0, y1), lo = x0 - e, hi = x1 + e, z = 2f + e;
             Vector3f at = m.transformPosition((switch (side) {
                 case 0 -> new Vector3f(Mth.lerp(u, lo, hi), y, z);
@@ -794,61 +795,102 @@ public final class UltraWorld {
 
     // ---- the glue
 
+    /** The middle of what is held, which for a door or a bed is not the middle of its block. */
+    private static Vec3 middle(UltraClient.Act a, float pt) {
+        Vec3 at = a.at(pt);
+        if (a.block == null) return at;
+        Vec3 c = UltraShape.box(Minecraft.getInstance(), a.block, BlockPos.ZERO).getCenter();
+        Vector3f off = a.turn(pt).transform(new Vector3f((float) c.x - 0.5f, (float) c.y - 0.5f, (float) c.z - 0.5f));
+        return at.add(off.x, off.y, off.z);
+    }
+
+    /** How far its outside is from its middle, on the way to {@code from}. */
+    private static float reach(UltraClient.Act a, float pt, Vec3 from) {
+        AABB box = a.block == null ? new AABB(0, 0, 0, a.prey == null ? 1 : a.prey.getBbWidth(), a.prey == null ? 1 : a.prey.getBbHeight(), a.prey == null ? 1 : a.prey.getBbWidth()) : UltraShape.box(Minecraft.getInstance(), a.block, BlockPos.ZERO);
+        Vec3 d = from.subtract(middle(a, pt));
+        if (d.lengthSqr() < 1e-6) return 0f;
+        Vector3f w = d.normalize().toVector3f();
+        if (a.block != null) a.turn(pt).conjugate(new Quaternionf()).transform(w);
+        float x = (float) box.getXsize() / 2f / Math.max(1e-3f, Math.abs(w.x)), y = (float) box.getYsize() / 2f / Math.max(1e-3f, Math.abs(w.y)), z = (float) box.getZsize() / 2f / Math.max(1e-3f, Math.abs(w.z));
+        return Math.min(x, Math.min(y, z));
+    }
+
     private static void glue(UltraClient.Act a, float pt) {
         Direction d = a.side;
         Vec3 foot = Vec3.atCenterOf(a.glue).subtract(Vec3.atLowerCornerOf(d.getNormal()).scale(0.49));
-        Vector3f from = rel(foot), to = rel(a.at(pt)), n = d.step();
+        Vector3f from = rel(foot), to = rel(middle(a, pt)), n = d.step();
         Vector3f way = new Vector3f(to).sub(from);
-        float len = Math.max(0f, way.length() - 0.5f), t = UltraClient.now(), in = smooth((t - a.glueSince) / 3f), px = 0.0625f;
+        float len = Math.max(0f, way.length() - reach(a, pt, foot)), t = UltraClient.now(), in = smooth((t - a.glueSince) / 3f), px = 0.0625f;
         if (a.phase == Ultrahand.PULL) in *= 1f - smooth((a.age() - 6f) / 3f);
         if (in <= 0f) return;
         way.normalize();
-        // the splat on the block: a ragged patch of pixels on its side
-        Vector3f u = d.getAxis() == Direction.Axis.Y ? new Vector3f(1, 0, 0) : new Vector3f(0, 1, 0), w = new Vector3f(n).cross(u);
-        int step = (int) (t / 3f);
-        for (int layer = 0; layer < 2; layer++) for (int x = -7; x <= 7; x++) for (int y = -7; y <= 7; y++) {
-            float r = Mth.sqrt(x * x + y * y) * px, an = (float) Math.atan2(y, x), rim = (Mth.lerp(smooth(len / 1.6f), 0.36f, 0.15f) + 0.05f * noise(an * 1.6f + 20f + step * 0.15f, 3)) * in - layer * 0.05f;
-            if (r > rim) continue;
-            box(new Vector3f(from).add(new Vector3f(u).mul(x * px)).add(new Vector3f(w).mul(y * px)).add(new Vector3f(n).mul(px * layer)), u, w, n, px * 0.5f, px, mix(0, GLUE, 0.92f + 0.08f * hash(x * 13 + y, 8)), 0.97f);
-        }
-        // close by it is a neck of glue between the two, clear in the middle
-        float close = 1f - smooth((len - 0.55f) / 0.5f);
-        int m = (int) (len / px);
-        if (close > 0f) for (int i = 0; i <= m; i++) {
-            float k = m == 0 ? 0f : i / (float) m, thick = (0.07f + 0.15f * (float) Math.pow(Math.abs(k - 0.55f) * 1.9f, 2)) * in * close, snap = px * 0.5f;
-            dot(blend, new Vector3f(from).add(new Vector3f(way).mul(i * px + 0.03f)), Math.max(snap, Math.round(thick / snap) * snap), mix(GLUE, 0x3CBE6E, 1f - Math.abs(k - 0.5f) * 2f), (0.35f + 0.6f * Math.abs(k - 0.5f) * 2f) * close);
-        }
+        neck(from, new Vector3f(from).add(new Vector3f(way).mul(len + 0.05f)), n, len, in, t);
         // two points of light where they would meet, and a dotted line from one to the other, seen through both
-        Vector3f here = new Vector3f(to).sub(new Vector3f(way).mul(0.42f)), there = new Vector3f(from).add(new Vector3f(n).mul(0.06f)), line = new Vector3f(here).sub(there);
+        Vector3f here = new Vector3f(to).sub(new Vector3f(way).mul(Math.max(0f, new Vector3f(to).distance(from) - len - 0.08f))), there = new Vector3f(from).add(new Vector3f(n).mul(0.06f)), line = new Vector3f(here).sub(there);
         float whole = line.length();
         line.div(Math.max(0.01f, whole));
-        Vector3f across = new Vector3f(line).cross(new Vector3f(there).normalize());
+        Vector3f across = new Vector3f(line).cross(new Vector3f(there).normalize()), bend = new Vector3f(there).add(new Vector3f(n).mul(whole * BEND));
         if (across.lengthSquared() > 1e-4f) {
             across.normalize().mul(0.016f);
             for (float dash = (t * 0.02f) % 0.2f - 0.2f; dash < whole; dash += 0.2f) {
                 float d0 = Math.max(0f, dash), d1 = Math.min(whole, dash + 0.11f);
                 if (d1 <= d0) continue;
-                Vector3f p = new Vector3f(line).mul(d0).add(there), q = new Vector3f(line).mul(d1).add(there);
+                Vector3f p = curve(there, bend, here, d0 / whole), q = curve(there, bend, here, d1 / whole);
                 quad(over, new Vector3f(p).sub(across), new Vector3f(q).sub(across), new Vector3f(q).add(across), new Vector3f(p).add(across), mix(POINT, 0xFFE279, 0.5f + 0.5f * Mth.sin(dash * 9f)), 0.95f * in);
             }
         }
         for (Vector3f p : new Vector3f[] {here, there}) {
-            glow(over, p, 0.15f, POINT, 0.9f * in);
-            dot(over, p, 0.036f, 0xFEFEE3, in);
+            glow(over, p, 0.17f, POINT, 0.95f * in);
+            halo(over, p, p, 0.055f, 0xFFFDE6, in);
         }
     }
 
-    /** A small flat box, drawn as its front and four thin sides. */
-    private static void box(Vector3f c, Vector3f u, Vector3f w, Vector3f n, float half, float high, int rgb, float a) {
-        Vector3f[] top = new Vector3f[4], foot = new Vector3f[4];
-        for (int k = 0; k < 4; k++) {
-            Vector3f p = new Vector3f(c).add(new Vector3f(u).mul(k == 0 || k == 3 ? -half : half)).add(new Vector3f(w).mul(k < 2 ? -half : half));
-            foot[k] = p;
-            top[k] = new Vector3f(p).add(new Vector3f(n).mul(high));
-        }
-        quad(blend, top[0], top[1], top[2], top[3], rgb, a);
-        for (int k = 0; k < 4; k++) quad(blend, foot[k], foot[(k + 1) % 4], top[(k + 1) % 4], top[k], mix(0, rgb, 0.85f), a);
+    /** How far straight up from its foot the glue starts, before it bends toward what is held. */
+    private static final float BEND = 0.35f;
+
+    private static Vector3f curve(Vector3f a, Vector3f b, Vector3f c, float k) {
+        float v = 1f - k;
+        return new Vector3f(a).mul(v * v).add(new Vector3f(b).mul(2f * v * k)).add(new Vector3f(c).mul(k * k));
     }
+
+    /**
+     * The glue between the two: a puddle on the block, from which a skin of it is drawn up to what is held. The skin is clear, only its edges
+     * are green; toward the puddle it fills. Farther off it is thinner, and then only the puddle is left.
+     */
+    private static void neck(Vector3f from, Vector3f to, Vector3f n, float len, float in, float t) {
+        float torn = smooth((len - 1.35f) / 0.5f), tall = Mth.lerp(torn, len + 0.05f, 0.10f), thin = Mth.lerp(smooth(len / 1.3f), 0.17f, 0.065f) * (1f - torn), foot = Mth.lerp(smooth(len / 1.6f), 0.42f, 0.28f) * in, head = Math.min(0.30f, thin + 0.10f) * (1f - torn);
+        Vector3f u = Math.abs(n.y) > 0.5f ? new Vector3f(1, 0, 0) : new Vector3f(0, 1, 0), w = new Vector3f(n).cross(u);
+        int round = 28, rows = 6 + Math.max(4, Math.round(tall / 0.05f));
+        Vector3f bend = new Vector3f(from).add(new Vector3f(n).mul(tall * BEND)), end = torn > 0f ? new Vector3f(to).lerp(new Vector3f(from).add(new Vector3f(n).mul(tall)), torn) : to;
+        Vector3f[][] at = new Vector3f[rows + 1][round], away = new Vector3f[rows + 1][round];
+        float[] high = new float[rows + 1];
+        for (int row = 0; row <= rows; row++) {
+            float h = row < 6 ? tall * 0.22f * row * row / 36f : tall * Mth.lerp((row - 6f) / (rows - 6f), 0.22f, 1f), k = h / tall; // close together where it curves
+            high[row] = h;
+            Vector3f c = curve(from, bend, end, k);
+            for (int i = 0; i < round; i++) {
+                float an = Mth.TWO_PI * i / round, edge = foot * (1f + 0.22f * Mth.sin(2f * an + 0.7f) * 0.6f + 0.13f * Mth.sin(3f * an + 2.1f + t * 0.05f) + 0.06f * Mth.sin(5f * an - t * 0.07f));
+                float base = (float) Math.exp(-h / (0.05f + foot * 0.28f)), top = (float) Math.exp(-(tall - h) / 0.11f) * (1f - torn);
+                float r = row == rows && torn > 0.99f ? 0f : thin + (edge - thin) * base + (head - thin) * top * (1f - base);
+                Vector3f out = new Vector3f(u).mul(Mth.cos(an)).add(new Vector3f(w).mul(Mth.sin(an)));
+                at[row][i] = new Vector3f(out).mul(r).add(c);
+                away[row][i] = out;
+            }
+        }
+        for (int row = 0; row < rows; row++) for (int i = 0; i < round; i++) {
+            int j = (i + 1) % round;
+            Vector3f a = at[row][i], b = at[row][j], c = at[row + 1][j], d = at[row + 1][i];
+            Vector3f face = new Vector3f(b).sub(a).cross(new Vector3f(d).sub(a));
+            if (face.lengthSquared() < 1e-12f) face.set(n);
+            face.normalize();
+            if (face.dot(away[row][i]) < 0f) face.negate();
+            float seen = -face.dot(new Vector3f(a).normalize());
+            if (seen < -0.05f) continue; // its far side
+            float h = (high[row] + high[row + 1]) / 2f, fill = 1f - smooth((h - 0.07f) / (0.12f + 0.20f * Math.min(1f, tall))), rim = smooth((0.80f - seen) / 0.40f), much = Math.max(0.14f, Math.max(fill * 0.93f, rim * 0.95f));
+            quad(blend, a, b, c, d, mix(mix(0x5CCB6A, GLUE, Math.max(fill, rim)), 0xC4FFB4, rim * (1f - fill) * 0.35f), much * in);
+        }
+    }
+
 
     /** It stuck: glue splashes out, a green bubble swells at the joint and is gone, and a ring of glue stays round it for a while. */
     private static void stuck(Minecraft mc, UltraClient.Stuck s) {

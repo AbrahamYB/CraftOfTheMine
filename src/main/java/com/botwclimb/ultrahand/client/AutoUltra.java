@@ -140,17 +140,27 @@ public final class AutoUltra {
             for (int x = 2; x < 4; x++) level.setBlock(base.offset(x, 0, -6), Blocks.OAK_PLANKS.defaultBlockState(), 2 | 16);
         });
         Vec3 barrel = Vec3.atCenterOf(base.offset(0, 0, -5));
+        if (t == -8 && Boolean.getBoolean("botwclimb.eyes")) com.botwclimb.client.ClientConfig.set(com.botwclimb.client.ClientConfig.ultrahandCameraValue(), false);
+        if (Boolean.getBoolean("botwclimb.back")) { // aimed at one block, then another, then put away: each is the world's own again
+            if (t == 0 || t == 45) UltraClient.toggle();
+            if (t < 45) aim(p, t < 22 ? barrel : Vec3.atCenterOf(base.offset(2, 0, -6)), 0.5f);
+            if (t > 0 && t % 2 == 0 && t < 70) ClientCompat.screenshot(mc.gameDirectory, String.format("c_%03d.png", t));
+            if (t % 10 == 0) System.out.println("HIDDEN " + t + " " + UltraChosen.SHOWN.keySet());
+            if (t == 72) mc.stop();
+            return;
+        }
         if (t < 34) aim(p, barrel, 0.5f);
         if (t == 0) UltraClient.toggle();
         if (t == 24) UltraClient.press();
         UltraClient.Act a = UltraClient.mine();
         if (t >= 38 && a != null && a.phase == Ultrahand.HOLD) {
             Vec3 to = t < 60 ? barrel.add(-1.6, 1.0, 0.6) : t < 85 ? barrel.add(-1.2, 2.2, -3) : t < 105 ? barrel.add(0.9, 1.2, -0.2) : Vec3.atCenterOf(base.offset(2, 1, -6)).add(0, 0.6, 0);
+            if (Boolean.getBoolean("botwclimb.glue") && t >= 60) to = Vec3.atCenterOf(base.offset(2, 1, -6)).add(t < 95 ? 0.1 : 0.5, 2.3 - 0.55 * ((t - 60) / 14), 0.1); // over the planks, lower each time
             look(p, to.add(0, -Ultrahand.RISE, 0), 0.2f);
             UltraClient.hold((float) to.add(0, -Ultrahand.RISE, 0).distanceTo(p.getEyePosition()));
         }
-        if (t == 125) UltraClient.press();
-        if (t >= 0 && (t < 24 ? t % 10 == 8 : t < 42 || t > 124 && t < 150 || t % 8 == 4)) ClientCompat.screenshot(mc.gameDirectory, String.format("c_%03d.png", t));
+        if (t == (Boolean.getBoolean("botwclimb.glue") ? 140 : 125)) UltraClient.press();
+        if (t >= 0 && (t < 24 ? t % 10 == 8 : t < 42 || t > 124 && t < 150 || t % 8 == 4 || t > 60 && (t - 60) % 14 == 12)) ClientCompat.screenshot(mc.gameDirectory, String.format("c_%03d.png", t));
         if (t == 165) mc.stop();
     }
 
@@ -180,7 +190,7 @@ public final class AutoUltra {
         if (mc.screen instanceof AbilityWheel w) {
             int side = switch (t) { case 4, 12 -> 0; case 2, 8, 9, 16, 34 -> 1; default -> -1; };
             if (side >= 0) at(side == 0 ? "point at ascend" : "point at ultrahand");
-            if (side >= 0) w.mouseMoved(side == 0 ? 0 : w.width, w.height / 2.0);
+            if (side >= 0) w.point(side == 0 ? -999f : 999f, 0f);
             if (t == 20 || t == 38) {
                 at("let go");
                 w.keyReleased(key.getValue(), 0, 0);
@@ -215,6 +225,11 @@ public final class AutoUltra {
         var me = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
         var key = UltraClient.KEY.getKey();
         if (t == 0) {
+            if (Boolean.getBoolean("botwclimb.middle")) {
+                UltraClient.KEY.setKey(com.mojang.blaze3d.platform.InputConstants.Type.MOUSE.getOrCreate(2));
+                net.minecraft.client.KeyMapping.resetMapping();
+                return;
+            }
             me.setData(BotwClimb.ASCEND_LEARNED, false);
             mc.player.setData(BotwClimb.ASCEND_LEARNED, false);
             AbilityWheel.show(2, 0); // not learned
@@ -232,14 +247,19 @@ public final class AutoUltra {
             net.minecraft.client.KeyMapping.click(key);
             net.minecraft.client.KeyMapping.set(key, t == 42);
         }
-        if (t == 44 && mc.screen instanceof AbilityWheel w) w.mouseMoved(0, w.height / 2.0);
-        if (t == 49 && mc.screen instanceof AbilityWheel w) w.mouseMoved(w.width, w.height / 2.0);
-        if (t == 52 && mc.screen != null) mc.screen.keyReleased(key.getValue(), 0, 0);
+        if (t >= 43 && t < 52 && mc.screen instanceof AbilityWheel w) { // the cursor comes out off the middle, and moves a little; then to the left, and to the right
+            w.mouseMoved((t < 44 ? 300 : t == 44 ? 303 : t < 49 ? 0 : 600) + 0.5, t < 44 ? 90 : 91);
+            System.out.println("POINTER " + t + " " + w.where());
+        }
+        if (t == 52 && mc.screen != null) {
+            if (Boolean.getBoolean("botwclimb.middle")) mc.screen.mouseReleased(0, 0, 2);
+            else mc.screen.keyReleased(key.getValue(), 0, 0);
+        }
         if (t == 59 || t == 66) BotwClimb.LOGGER.info("AutoUltra: at {} the hand is {}", t, UltraClient.mine() == null ? "away" : "out"); // out by the choice, away by the press
         if (t == 70) { // and a short press again: out, without the choice
             net.minecraft.client.KeyMapping.click(key);
         }
-        if (t < 40 && t % 10 == 8 || t == 42 || t == 43 || t == 46 || t == 48 || t == 51 || t == 53 || t == 54) ClientCompat.screenshot(mc.gameDirectory, String.format("w_%03d.png", t));
+        if (t < 40 && t % 10 == 8 || t == 42 || t == 43 || t == 44 || t == 45 || t == 46 || t == 48 || t == 51 || t == 53 || t == 54) ClientCompat.screenshot(mc.gameDirectory, String.format("w_%03d.png", t));
         if (t == 90) {
             BotwClimb.LOGGER.info("AutoUltra: after the choice the screen is {} and the hand is {}", mc.screen, UltraClient.mine() == null ? "away" : "out");
             mc.stop();
