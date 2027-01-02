@@ -193,6 +193,78 @@ public class UltraTests {
         });
     }
 
+    /** The way something is from an entity, as degrees off the way that entity faces. */
+    private static float off(net.minecraft.world.entity.Entity from, net.minecraft.world.entity.Entity to, float facing) {
+        return Math.abs(net.minecraft.util.Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-(to.getX() - from.getX()), to.getZ() - from.getZ())) - facing));
+    }
+
+    private static void turnsToItsFoe(GameTestHelper h, net.minecraft.world.entity.Mob held, java.util.function.Consumer<net.minecraft.world.entity.LivingEntity> anger) {
+        ServerPlayer p = player(h, GameType.SURVIVAL);
+        var foe = h.spawnWithNoFreeWill(EntityType.IRON_GOLEM, new BlockPos(4, 1, 8));
+        float way = p.getYRot() + 180, health = foe.getHealth(); // it faces the player, its foe is behind it
+        held.setYRot(way);
+        held.setYBodyRot(way);
+        held.setYHeadRot(way);
+        ask(p, UltraNet.START, BlockPos.ZERO, 3);
+        Ultrahand.ask(p, new UltraNet.Ask(UltraNet.CATCH, BlockPos.ZERO, held.getId(), 3, 0, 0));
+        if (Ultrahand.phase(p) != Ultrahand.HOLD) h.fail("it was not taken");
+        anger.accept(foe);
+        run(h, p, 1, 70);
+        for (int t = 1; t < 70; t++) h.runAtTickTime(t, () -> anger.accept(foe));
+        h.runAtTickTime(70, () -> {
+            if (held.getTarget() != foe) h.fail("it forgot its foe");
+            if (off(held, foe, held.getYRot()) > 25 || off(held, foe, held.yBodyRot) > 25) h.fail("its body faces " + off(held, foe, held.getYRot()) + " degrees away from its foe");
+            if (off(held, foe, held.getYHeadRot()) > 25) h.fail("its head faces " + off(held, foe, held.getYHeadRot()) + " degrees away from its foe");
+            if (foe.getHealth() < health) h.fail("it got at its foe");
+            held.discard();
+            foe.discard();
+            done(h, p);
+        });
+    }
+
+    /** Something angry turns round to what it is angry at while it is held, all of it. */
+    @GameTest(batch = "ultrahand", template = "empty", timeoutTicks = 100)
+    public static void ultrahandHeldHuskTurns(GameTestHelper h) {
+        var husk = h.spawn(EntityType.HUSK, new BlockPos(4, 1, 5));
+        turnsToItsFoe(h, husk, husk::setTarget);
+    }
+
+    @GameTest(batch = "ultrahand", template = "empty", timeoutTicks = 100)
+    public static void ultrahandHeldWardenTurns(GameTestHelper h) {
+        var warden = h.spawn(EntityType.WARDEN, new BlockPos(4, 1, 5));
+        warden.getBrain().setMemoryWithExpiry(net.minecraft.world.entity.ai.memory.MemoryModuleType.DIG_COOLDOWN, net.minecraft.util.Unit.INSTANCE, 1200L);
+        turnsToItsFoe(h, warden, foe -> {
+            if (warden.getTarget() == null) warden.setAttackTarget(foe);
+            warden.increaseAngerAt(foe, 80, false);
+        });
+    }
+
+    /** What has no wish of its own keeps the way it faced, whatever way the player looks; the turn key turns it from there. */
+    @GameTest(batch = "ultrahand", template = "empty", timeoutTicks = 100)
+    public static void ultrahandHeldKeepsItsWay(GameTestHelper h) {
+        ServerPlayer p = player(h, GameType.SURVIVAL);
+        var cow = h.spawnWithNoFreeWill(EntityType.COW, new BlockPos(4, 1, 5));
+        float way = 33f;
+        cow.setYRot(way);
+        cow.setYBodyRot(way);
+        cow.setYHeadRot(way);
+        ask(p, UltraNet.START, BlockPos.ZERO, 4);
+        Ultrahand.ask(p, new UltraNet.Ask(UltraNet.CATCH, BlockPos.ZERO, cow.getId(), 4, 0, 0));
+        if (Ultrahand.phase(p) != Ultrahand.HOLD) h.fail("the cow was not taken");
+        run(h, p, 1, 60);
+        for (int t = 5; t < 25; t++) h.runAtTickTime(t, () -> p.setYRot(p.getYRot() + 2f));
+        h.runAtTickTime(30, () -> {
+            if (Math.abs(net.minecraft.util.Mth.wrapDegrees(cow.getYRot() - way)) > 1) h.fail("it was turned to " + cow.getYRot());
+            Ultrahand.ask(p, new UltraNet.Ask(UltraNet.STEER, BlockPos.ZERO, 0, 4, 1, 0));
+        });
+        h.runAtTickTime(60, () -> {
+            float by = Math.abs(net.minecraft.util.Mth.wrapDegrees(cow.getYRot() - way)), head = Math.abs(net.minecraft.util.Mth.wrapDegrees(cow.getYHeadRot() - cow.getYRot()));
+            if (Math.abs(by - 90) > 1 || head > 1) h.fail("a quarter turn was " + by + ", its head " + head + " off");
+            cow.discard();
+            done(h, p);
+        });
+    }
+
     /** Turned a quarter in the air and let go, it comes down as it was turned. */
     @GameTest(batch = "ultrahand", template = "empty", timeoutTicks = 120)
     public static void ultrahandDropsItAsTurned(GameTestHelper h) {

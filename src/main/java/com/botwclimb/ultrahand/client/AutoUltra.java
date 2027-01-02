@@ -167,7 +167,7 @@ public final class AutoUltra {
     /** Every sound of ours, as it is played. */
     @SubscribeEvent
     public static void play(net.neoforged.neoforge.client.event.sound.PlaySoundEvent event) {
-        if (ON && event.getName().startsWith("ultra_")) System.out.println("HEARD " + t + " " + event.getName());
+        if (ON && (event.getName().startsWith("ultra_") || event.getName().startsWith("block.") && !event.getName().contains("spawner"))) System.out.println("HEARD " + t + " " + event.getName());
     }
 
     private static void at(String what) {

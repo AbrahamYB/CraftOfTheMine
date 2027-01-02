@@ -36,8 +36,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Everything Ultrahand puts in the world. Movable blocks are orange with a bright rim, the one aimed at or held green; the
- * ground is red with lines that wander over it ({@link UltraField}); a grab draws rings of pixels in onto the block; a braid of light, blue at the hand
+ * Everything Ultrahand puts in the world. Movable blocks are orange with a bright rim and lines that wander
+ * over them ({@link UltraField}), the one aimed at or held is green; a grab draws rings of pixels in onto the block; a braid of light, blue at the hand
  * and green far from it, holds it over a green patch where it would come down; glue reaches for the block it would stick to; and a splash, a green
  * bubble and a ring of glue show that it stuck.
  * <p>
@@ -135,7 +135,6 @@ public final class UltraWorld {
         RenderSystem.enablePolygonOffset();
         RenderSystem.polygonOffset(-1f, -4f);
         RenderSystem.defaultBlendFunc();
-        UltraField.draw(mc, cam, smooth(field), pt);
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         flush(blend);
         if (UltraField.thing() != null) {

@@ -12,6 +12,7 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Shulker;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
@@ -100,6 +101,10 @@ public final class Ultrahand {
         FallingBlockEntity block;
         /** Where a held entity is kept, whatever it tries. */
         Vec3 spot;
+        /** Which way the body and the head of a held mob face (degrees), where the body wants to face when it is not simply after its head, and for how many ticks more. */
+        float body, want, head, nod;
+        int wants;
+        boolean turning;
         BlockPos glue;
         Direction side;
         Vec3 from;
@@ -171,6 +176,7 @@ public final class Ultrahand {
                 a.lie = square(new Quaternionf(a.lie).rotateLocalY(quarters(q.turn(), a.turn)).premul(new Quaternionf().rotationAxis(quarters(q.tip(), a.tip), p.getDirection().getCounterClockWise().step()))); // tipped away from the player
                 a.turn = q.turn() & 3;
                 a.tip = q.tip() & 3;
+                if (a.spot != null) spin(a);
             }
             case UltraNet.ATTACH -> {
                 if (a == null || a.phase != HOLD || a.side == null || a.block == null) return;
@@ -247,6 +253,9 @@ public final class Ultrahand {
         e.stopRiding();
         a.held = e;
         a.spot = e.position();
+        a.body = e instanceof LivingEntity l ? l.yBodyRot : e.getYRot();
+        a.head = e.getYHeadRot();
+        a.nod = e.getXRot();
         begin(p, a, null, e.blockPosition());
     }
 
@@ -323,6 +332,50 @@ public final class Ultrahand {
         for (Act a : ACTS.values()) if (a.spot != null && a.held == event.getEntity()) {
             a.held.setPos(a.spot);
             calm(a.held);
+            if (a.held instanceof Mob m) face(a, m);
+        }
+    }
+
+    /**
+     * A held mob turns as it likes: after what it is angry at, after its own head, or the way it would have walked. Vanilla only turns a body that gets somewhere, and
+     * tells nobody of the rest: each client was left with the way it faced when it was grabbed, and its head as far round as the neck goes. So the turn is made here,
+     * and kept as the way the whole mob faces, which every client is told.
+     */
+    private static void face(Act a, Mob m) {
+        if (m.isNoAi() || m instanceof Shulker) return; // a shulker is turned with what it sits on
+        LivingEntity foe = m.getTarget();
+        if (foe != null && foe.isAlive() && foe.level() == m.level()) {
+            // its eyes are on it: with nowhere to walk its own fighting stops and starts, and in between it would look at anything
+            Vec3 to = foe.getEyePosition().subtract(m.getEyePosition());
+            m.setYHeadRot(a.head = Mth.approachDegrees(a.head, (float) Math.toDegrees(Math.atan2(-to.x, to.z)), 20f));
+            m.setXRot(a.nod = Mth.approach(a.nod, Mth.clamp((float) -Math.toDegrees(Math.atan2(to.y, to.horizontalDistance())), -m.getMaxHeadXRot(), m.getMaxHeadXRot()), 10f));
+            a.wants = 0;
+        } else if (Math.abs(Mth.wrapDegrees(m.getYRot() - a.body)) > 2f) { // it set off somewhere
+            a.want = m.getYRot();
+            a.wants = 20;
+        }
+        a.head = m.getYHeadRot();
+        a.nod = m.getXRot();
+        float off = Mth.wrapDegrees((a.wants-- > 0 ? a.want : m.getYHeadRot()) - a.body);
+        a.turning = Math.abs(off) > (a.turning ? 3f : m.getTarget() != null ? 8f : 20f); // small looks to the side are the head's alone
+        if (a.turning) a.body = Mth.wrapDegrees(a.body + Mth.clamp(off * 0.3f, -15f, 15f));
+        m.setYRot(a.body);
+        m.setYBodyRot(a.body);
+    }
+
+    /** The player turned something that is not a block: the turn is its own, from where it faced, and it may look elsewhere from there. Only what is tipped over stays as the hand has it. */
+    private static void spin(Act a) {
+        if (a.lie.transform(new Vector3f(0f, 1f, 0f)).y < 0.99f) return;
+        Vector3f ahead = a.lie.transform(new Vector3f(0f, 0f, 1f));
+        float by = (float) -Math.toDegrees(Math.atan2(ahead.x, ahead.z));
+        a.lie = new Quaternionf();
+        if (Math.abs(by) < 1f) return;
+        a.body = a.want = Mth.wrapDegrees(a.body + by);
+        a.wants = 10; // and holds still for a moment
+        a.held.setYRot(Mth.wrapDegrees(a.held.getYRot() + by));
+        if (a.held instanceof LivingEntity l) {
+            l.setYBodyRot(Mth.wrapDegrees(l.yBodyRot + by));
+            l.setYHeadRot(a.head = Mth.wrapDegrees(l.getYHeadRot() + by));
         }
     }
 

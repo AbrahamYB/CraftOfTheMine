@@ -226,6 +226,10 @@ final class UltraMobs {
             e.yo = e.yOld = a.atO.y - down;
             e.zo = e.zOld = a.atO.z;
             e.setDeltaMovement(Vec3.ZERO);
+            if (e instanceof net.minecraft.world.entity.LivingEntity l && !(e instanceof net.minecraft.world.entity.monster.Shulker)) { // the body as the server has it: carried about, vanilla would take it for walking or for standing by turns
+                l.yBodyRot = l.getYRot();
+                if (e instanceof net.minecraft.world.entity.Mob m) m.yHeadRot = Mth.rotateIfNecessary(m.yHeadRot, m.yBodyRot, m.getMaxHeadYRot());
+            }
         }
     }
 

@@ -94,6 +94,8 @@ public final class UltraClient {
     static final Map<Integer, BlockState> LOOSE = new HashMap<>();
     /** Where each of them was last seen: there it lands. */
     private static final Map<Integer, Vec3> FALLING = new HashMap<>();
+    /** And the highest it has been: how far it fell. */
+    private static final Map<Integer, Double> TOP = new HashMap<>();
     private static int clock;
     private static float dist;
     private static int turn, tip;
@@ -218,6 +220,7 @@ public final class UltraClient {
             ACTS.clear();
             LOOSE.clear();
             FALLING.clear();
+            TOP.clear();
             STUCK.clear();
             ClimbCamera.shoulder = false;
             UltraChosen.tick(mc, null);
@@ -226,11 +229,16 @@ public final class UltraClient {
         if (mc.isPaused()) return;
         clock++;
         for (Act each : ACTS.values()) each.step();
-        for (int id : LOOSE.keySet()) if (mc.level.getEntity(id) != null) FALLING.put(id, mc.level.getEntity(id).position());
-        LOOSE.keySet().removeIf(id -> {
+        for (int id : LOOSE.keySet()) if (mc.level.getEntity(id) != null) {
+            FALLING.put(id, mc.level.getEntity(id).position());
+            TOP.merge(id, mc.level.getEntity(id).getY(), Math::max);
+        }
+        LOOSE.entrySet().removeIf(e -> {
+            int id = e.getKey();
             if (mc.level.getEntity(id) != null) return false;
+            Double top = TOP.remove(id);
             Vec3 at = FALLING.remove(id);
-            if (at != null) UltraSounds.landed(at);
+            if (at != null) UltraSounds.landed(e.getValue(), at, top == null ? 0f : (float) (top - at.y));
             return true;
         });
         ACTS.keySet().removeIf(id -> mc.level.getEntity(id) == null);
@@ -250,7 +258,6 @@ public final class UltraClient {
         aimed(a);
         UltraChosen.tick(mc, a.target);
         UltraWorld.scan(mc, clock);
-        UltraField.look(mc, clock);
     }
 
     /** Finds what is under the crosshair, if it is in reach: a block, or something alive in front of it. */
@@ -273,7 +280,7 @@ public final class UltraClient {
 
     /** Each new thing the crosshair comes to is heard, once; swept over many, not every one of them, but always the one it stops at. */
     private static void aimed(Act a) {
-        Object to = a.phase != Ultrahand.AIM ? null : a.prey != null ? a.prey : a.target;
+        Object to = a.phase != Ultrahand.AIM ? null : a.prey; // only what is alive: blocks lie side by side, it would never stop
         if (to == null) heard = null;
         else if (!to.equals(heard) && clock - heardAt >= 3) {
             heard = to;

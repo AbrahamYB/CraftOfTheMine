@@ -10,8 +10,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /** Ultrahand's sounds (sounds.json says which; a resource pack may put others in their place). Each client plays them itself from the phases it is told of. */
@@ -50,9 +54,14 @@ final class UltraSounds {
         play("stick", Vec3.atCenterOf(pos), 0.8f, 1f);
     }
 
-    /** A block that was let go has come down. */
-    static void landed(Vec3 at) {
-        play("drop", at, 0.5f, 1f);
+    /** A block that was let go has come down: what it is made of is heard, and under it the thud of its weight. {@code fell}: from how high. */
+    static void landed(BlockState s, Vec3 at, float fell) {
+        SoundType of = s.getSoundType();
+        float hard = Mth.clamp(0.6f + 0.07f * fell, 0.6f, 1f), pitch = of.getPitch() * (0.96f + 0.08f * (float) Math.random());
+        boolean soft = s.is(BlockTags.DAMPENS_VIBRATIONS) || s.is(BlockTags.LEAVES) || s.is(BlockTags.SNOW);
+        Minecraft.getInstance().getSoundManager().play(new SimpleSoundInstance(of.getPlaceSound(), SoundSource.BLOCKS, (of.getVolume() + 1f) / 2f * hard, pitch * 0.8f, RandomSource.create(), at.x, at.y, at.z));
+        Minecraft.getInstance().getSoundManager().play(new SimpleSoundInstance(of.getFallSound(), SoundSource.BLOCKS, of.getVolume() * 0.6f * hard, pitch * 0.75f, RandomSource.create(), at.x, at.y, at.z));
+        play("drop", at, (soft ? 0.10f : 0.28f) * hard, 0.9f + 0.1f * pitch);
     }
 
     /** The quiet hum of the hand while it looks for something, and another while it holds it: one goes as the other comes. */
